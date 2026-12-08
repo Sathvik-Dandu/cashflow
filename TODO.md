@@ -1,0 +1,132 @@
+# Cashflow — Build Roadmap
+
+One feature at a time. Each phase ends with: build → install on phone over USB (`gradlew installDebug`) → you test → sign-off → next phase.
+
+---
+
+## Tech stack (decided)
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language / UI | Kotlin + Jetpack Compose (Material 3, heavily customised) | Modern native Android, smooth animations |
+| Architecture | MVVM + Repository, Kotlin Coroutines/Flow, Hilt DI | Clean separation, testable |
+| Auth | Firebase Authentication (email + password, Google sign-in optional) | Free, sessions + token refresh handled, never sleeps |
+| Cloud DB | Cloud Firestore | **Never sleeps / never pauses** (unlike Supabase free tier, which pauses after 7 idle days). Free tier: 50k reads + 20k writes/day — far more than one person needs |
+| Local cache | Firestore's built-in offline cache | Cloud stays the single source of truth; no Room-vs-cloud conflicts |
+| Access control | Firestore Security Rules (the Firestore equivalent of RLS) | Each user can only touch `users/{theirUid}/**`; rules validate workplace ownership + field types |
+| Atomic ops | Firestore transactions + deterministic doc IDs | Transfer-to-Expense and repayments are atomic and idempotent (double-taps can't duplicate) |
+| Money | `Long` paise everywhere, one `Inr` formatter (en-IN, ₹1,00,000) | No floating-point errors |
+| Connectivity | `ConnectivityManager.NetworkCallback` + `NET_CAPABILITY_VALIDATED`, debounced | Offline banner only for real loss of internet, not for one failed request |
+| Build | Gradle wrapper (local), AGP + JDK 21, minSdk 26, targetSdk 36 | Install via USB debugging |
+
+**Write rule:** a write is reported as successful only after Firestore confirms the server commit. If offline, the UI says so and does not pretend it saved.
+
+### Data model (Firestore)
+
+```
+users/{uid}
+  ├─ profile: name, email, selectedWorkplaceId, createdAt
+  └─ workplaces/{wpId}         name, openingBalancePaise, createdAt, archived
+       ├─ transactions/{id}    type(INCOME|EXPENSE), amountPaise, description, categoryId?(null = Uncategorized),
+       │                       occurredAt, source(MANUAL|PAID_ON_BEHALF_CONVERSION), linkedRecordId?
+       ├─ categories/{id}      name, type, icon
+       ├─ lendings/{id}        person, description, amountPaise, occurredAt, notes, dueDate?
+       │    └─ repayments/{id} amountPaise, occurredAt, notes
+       └─ reimbursements/{id}  person, description, amountPaise, occurredAt, notes, dueDate?,
+            │                  convertedToExpense, convertedAmountPaise, linkedExpenseId?
+            └─ payments/{id}   amountPaise, occurredAt, notes
+```
+Nesting under the workplace makes isolation automatic — no record can leak between workplaces.
+
+### Accounting model (corrected — please confirm)
+
+The formula in the spec counts reimbursement payments twice (once as "+ received" and again by shrinking "− outstanding"). Worked example: pay ₹3,000 for someone, they return ₹1,000 → your balance should be −₹2,000, but the spec formula gives −₹1,000. The version that never double-counts:
+
+```
+Available = Opening + Income + Lending repayments received
+          − Expenses (incl. converted-to-expense)
+          − Money lent
+          − Total paid on behalf
+          + Reimbursements received
+          + Amount converted to expense          ← cancels the converted expense (no cash moved)
+```
+Equivalent shorter form: `Opening + Income + LendingRepaid − Expenses − Lent − OutstandingReimbursements`.
+Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balance unchanged ✅
+
+---
+
+## Phases
+
+### Phase 0 — Project foundation
+- [x] Gradle project (wrapper, version catalog), Compose, Hilt, Firebase BoM
+- [x] Package structure: `core/` (money, network, ui), `data/`, `feature/*`
+- [x] Central `Inr` formatter + `Money` (paise) type + unit tests
+- [x] Connectivity monitor (validated internet, debounced)
+- [x] `Result`/error propagation pattern for every repository call
+- [x] **You:** create Firebase project, add Android app, drop `google-services.json` in `app/` (I'll give exact click-by-click steps)
+- [x] First install over USB → blank app runs on your phone
+
+### Phase 1 — Brand: logo, app icon, splash/loading screen  🎨 *design checkpoint*
+- [x] Logo + adaptive launcher icon (vector, light/dark/themed-icon)
+- [x] Android 12+ SplashScreen API + branded animated loading screen
+- [x] Design system: colour tokens, typography, spacing, shapes (light default, dark supported)
+- [x] Brand font Anek Latin bundled (fixed instances, own ₹ glyph)
+- [x] Core components: AmountText, buttons, text/amount fields, grouped rows, status pills
+
+### Phase 2 — Authentication
+- [x] Sign up / login / logout / forgot password
+- [x] Session restore with no login-screen flash (splash holds until auth state known)
+- [x] Logout clears local cache + selected workplace; never deletes cloud data
+- [x] Account switch never shows previous user's cache
+- [x] Firestore security rules v1 (user can only read/write own tree)
+- [x] Google sign-in (Credential Manager) with debug SHA-1/SHA-256 registered
+- [x] Rules published; profile saved to cloud; session restore verified on device
+
+### Phase 3 — Workplaces
+- [ ] Create / rename / delete (with confirmation explaining what's removed) / list
+- [ ] Opening balance per workplace
+- [ ] Instant switcher; selected workplace persisted per user in cloud profile
+- [ ] Safe deletion: batched delete of all child records (no orphans) — or archive option
+- [ ] Auto-create "Personal" on first login; empty state if none
+
+### Phase 4 — Transactions (income & expenses)
+- [ ] Add / edit / delete income & expense; amount, description, date+time
+- [ ] Categories: optional, **Uncategorized by default**, never auto-assigned; manage custom categories
+- [ ] History: search, filter (type, category, date range), sort
+- [ ] Double-submit protection (client-generated IDs)
+
+### Phase 5 — Dashboard
+- [ ] Available balance hero card + all summary figures for the selected workplace
+- [ ] Recent transactions, quick-add actions
+- [ ] Live recalculation on any change / workplace switch
+- [ ] Unit tests for the balance engine (all edge cases incl. conversion)
+
+### Phase 6 — Lent Money
+- [ ] Records: person, description, amount, date/time, notes, due date
+- [ ] Partial/full repayments; edit/delete repayments; history
+- [ ] Status: Pending / Partially Repaid / Fully Repaid
+- [ ] Summary cards, person-wise totals, search / filter / sort, details screen
+
+### Phase 7 — Paid on Behalf / Reimbursements
+- [ ] Same screens/components as Lending (shared generic components, only terminology + data differ)
+- [ ] Partial/full reimbursements, statuses, person-wise outstanding
+
+### Phase 8 — Transfer to Expense
+- [ ] Dialog: original / reimbursed / outstanding, description, category, date, exact amount, final confirm
+- [ ] Atomic Firestore transaction: creates linked expense (deterministic ID = idempotent) + marks record converted
+- [ ] History preserved; expense visible in transactions with "From Paid on Behalf" tag
+
+### Phase 9 — Offline & sync polish
+- [ ] Offline banner (validated-network based), clears promptly
+- [ ] Distinguish "no internet" vs "server error" messages
+- [ ] Pull-to-refresh, loading/empty/error states everywhere
+
+### Phase 10 — Hardening & release build
+- [ ] Final security rules with field validation + rules tests
+- [ ] Edge-case QA pass, performance, ProGuard/R8 release APK
+- [ ] README: setup, Firebase rules deploy, install steps
+
+---
+
+## Design checkpoints
+I'll stop and tell you before **Phase 1** (brand + design system) and before the first screen of each UI-heavy phase, so you can run `/frontend-design:frontend-design` if you want. Visual direction: minimal, calm, fintech-grade (GPay / slice / Navi feel) — big clear numbers, generous whitespace, one strong accent colour, no gradients-everywhere, no generic template look.

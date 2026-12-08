@@ -1,0 +1,15 @@
+<resources>
+    <!-- Launch window: plain khata red, no icon. The Compose loading screen draws the logo
+         animation on the same colour, so the hand-over is seamless. -->
+    <style name="Theme.Cashflow.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/khata</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Cashflow</item>
+    </style>
+
+    <style name="Theme.Cashflow" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/khata</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
