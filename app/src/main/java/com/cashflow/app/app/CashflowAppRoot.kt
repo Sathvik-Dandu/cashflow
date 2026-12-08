@@ -25,8 +25,8 @@ import com.cashflow.app.data.auth.Session
 import com.cashflow.app.feature.auth.ResetPasswordScreen
 import com.cashflow.app.feature.auth.SignInScreen
 import com.cashflow.app.feature.auth.SignUpScreen
-import com.cashflow.app.feature.home.HomeScreen
 import com.cashflow.app.feature.launch.BrandLoader
+import com.cashflow.app.feature.main.MainShell
 
 private sealed interface RootScreen {
     data object Loading : RootScreen
@@ -66,7 +66,7 @@ fun CashflowAppRoot(vm: AppViewModel = hiltViewModel()) {
                 onFinished = { introDone = true },
             )
             RootScreen.Auth -> AuthFlow()
-            is RootScreen.Main -> HomeScreen()
+            is RootScreen.Main -> MainShell(target.uid)
         }
     }
 }

@@ -83,11 +83,13 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Rules published; profile saved to cloud; session restore verified on device
 
 ### Phase 3 — Workplaces
-- [ ] Create / rename / delete (with confirmation explaining what's removed) / list
-- [ ] Opening balance per workplace
-- [ ] Instant switcher; selected workplace persisted per user in cloud profile
-- [ ] Safe deletion: batched delete of all child records (no orphans) — or archive option
-- [ ] Auto-create "Personal" on first login; empty state if none
+- [x] Create / rename / delete (with confirmation explaining what's removed) / list
+- [x] Opening balance per workplace
+- [x] Instant switcher; selected workplace persisted per user in cloud profile
+- [x] Safe deletion: batched delete of all child records (no orphans) — or archive option
+- [x] Auto-create "Personal" on first login; empty state if none
+- [x] Firestore rules: workplace field validation; no writes into a missing or deleting workplace (re-published)
+- [x] Verified on phone: Personal auto-created, create + switch, edit, delete with counts, fallback selection
 
 ### Phase 4 — Transactions (income & expenses)
 - [ ] Add / edit / delete income & expense; amount, description, date+time

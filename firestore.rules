@@ -14,22 +14,57 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function workplacePath(uid, wpId) {
+      return /databases/$(database)/documents/users/$(uid)/workplaces/$(wpId);
+    }
+
+    // A child record may only be created or changed inside a workplace that exists and isn't being deleted.
+    function workplaceActive(uid, wpId) {
+      return exists(workplacePath(uid, wpId)) && get(workplacePath(uid, wpId)).data.deleting != true;
+    }
+
     match /users/{uid} {
       // Profile document.
       allow read: if isOwner(uid);
       allow create, update: if isOwner(uid)
-        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt', 'updatedAt', 'selectedWorkplaceId'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt', 'updatedAt', 'selectedWorkplaceId', 'workplacesInitialized'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 80
-        && request.resource.data.email is string;
+        && request.resource.data.email is string
+        && (!('selectedWorkplaceId' in request.resource.data) || request.resource.data.selectedWorkplaceId is string)
+        && (!('workplacesInitialized' in request.resource.data) || request.resource.data.workplacesInitialized is bool);
       // The profile is never deleted from the app (logout keeps cloud data).
       allow delete: if false;
 
-      // Workplaces and everything inside them. Field-level validation for each record type
-      // is added in the phase that introduces it.
-      match /{document=**} {
-        allow read, write: if isOwner(uid);
+      match /workplaces/{wpId} {
+        function validWorkplace() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['name', 'openingBalancePaise', 'createdAt', 'updatedAt', 'deleting'])
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 40
+            && d.openingBalancePaise is int
+            && d.deleting is bool;
+        }
+
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validWorkplace() && request.resource.data.deleting == false;
+        // Once marked for deletion a workplace can't be edited back to life (it can only be deleted).
+        allow update: if isOwner(uid) && validWorkplace() && resource.data.deleting != true;
+        allow delete: if isOwner(uid);
+
+        // Everything inside a workplace (transactions, lending, paid on behalf, categories, ...).
+        // Field-level validation for each record type is added in the phase that introduces it.
+        match /{collection}/{docId} {
+          allow read: if isOwner(uid);
+          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
+          allow delete: if isOwner(uid);
+
+          match /{sub}/{subId} {
+            allow read: if isOwner(uid);
+            allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
+            allow delete: if isOwner(uid);
+          }
+        }
       }
     }
   }

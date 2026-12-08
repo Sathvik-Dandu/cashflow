@@ -53,5 +53,6 @@ class UserProfileRepository @Inject constructor(
         name = getString("name").orEmpty(),
         email = getString("email").orEmpty(),
         selectedWorkplaceId = getString("selectedWorkplaceId"),
+        workplacesInitialized = getBoolean("workplacesInitialized") == true,
     )
 }

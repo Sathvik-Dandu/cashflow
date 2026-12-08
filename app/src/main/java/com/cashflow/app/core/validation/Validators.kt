@@ -20,6 +20,14 @@ object Validators {
 
     fun existingPassword(value: String): String? = if (value.isEmpty()) "Enter your password." else null
 
+    const val MAX_WORKPLACE_NAME = 40
+
+    fun workplaceName(value: String): String? = when {
+        value.isBlank() -> "Give the workplace a name."
+        value.trim().length > MAX_WORKPLACE_NAME -> "Keep it under $MAX_WORKPLACE_NAME characters."
+        else -> null
+    }
+
     fun name(value: String): String? = when {
         value.isBlank() -> "Enter your name."
         value.trim().length > MAX_NAME -> "Keep it under $MAX_NAME characters."

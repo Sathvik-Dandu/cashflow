@@ -1,120 +1,197 @@
 package com.cashflow.app.feature.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Mail
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cashflow.app.core.ui.components.AmountText
 import com.cashflow.app.core.ui.components.Group
 import com.cashflow.app.core.ui.components.GroupDivider
 import com.cashflow.app.core.ui.components.GroupHeading
 import com.cashflow.app.core.ui.components.GroupRow
-import com.cashflow.app.core.ui.components.InitialsBadge
 import com.cashflow.app.core.ui.components.LogoMark
-import com.cashflow.app.core.ui.components.RowBadge
+import com.cashflow.app.core.ui.components.PrimaryButton
 import com.cashflow.app.core.ui.components.SecondaryButton
 import com.cashflow.app.core.ui.theme.Cashflow
+import com.cashflow.app.core.ui.theme.Radius
 import com.cashflow.app.core.ui.theme.Space
 import com.cashflow.app.data.auth.Session
+import com.cashflow.app.data.workplace.Workplace
+import com.cashflow.app.feature.main.MainViewModel
+import com.cashflow.app.feature.main.ProfileStatus
+import com.cashflow.app.feature.main.WorkplacesState
 
 /**
- * Phase 2 home: proves the session and the cloud profile work end to end.
- * The real dashboard replaces this in Phase 5.
+ * Home for the open workplace. Until transactions arrive (Phase 4) the available balance is
+ * the opening balance; the full dashboard replaces the lower half in Phase 5.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(vm: MainViewModel, onOpenSwitcher: () -> Unit, onOpenAccount: () -> Unit) {
+    val state by vm.workplaces.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
-    val signingOut by vm.signingOut.collectAsStateWithLifecycle()
-    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
-    val c = Cashflow.colors
-
-    val signedIn = session as? Session.SignedIn
-    val name = (profile as? ProfileStatus.Ready)?.name?.takeIf { it.isNotBlank() } ?: signedIn?.displayName.orEmpty()
-    val firstName = friendlyFirstName(name)
+    val name = (profile as? ProfileStatus.Ready)?.name?.takeIf { it.isNotBlank() }
+        ?: (session as? Session.SignedIn)?.displayName.orEmpty()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.gutter, vertical = Space.md),
-        ) {
-            Spacer(Modifier.height(Space.lg))
-            LogoMark(size = 36.dp)
-            Spacer(Modifier.height(Space.lg))
-            Text("Hi, $firstName", style = MaterialTheme.typography.headlineLarge)
-            Text(
-                "You're signed in. Workplaces arrive in the next phase.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.textSecondary,
-            )
-
-            Spacer(Modifier.height(Space.xl))
-            GroupHeading("Account")
-            Group {
-                GroupRow(name.ifBlank { "Your name" }, subtitle = "Name", leading = { InitialsBadge(name.ifBlank { "?" }, c.group, c.brand) })
-                GroupDivider()
-                GroupRow(signedIn?.email.orEmpty(), subtitle = "Email", leading = { RowBadge(Icons.Rounded.Mail, c.textSecondary, MaterialTheme.colorScheme.background) })
-                GroupDivider()
-                when (val p = profile) {
-                    is ProfileStatus.Ready -> GroupRow("Saved to the cloud", subtitle = "Profile", leading = { RowBadge(Icons.Rounded.CloudDone, c.income, c.incomeTint) })
-                    ProfileStatus.Saving -> GroupRow("Saving…", subtitle = "Profile", leading = { RowBadge(Icons.Rounded.CloudOff, c.textSecondary, MaterialTheme.colorScheme.background) })
-                    ProfileStatus.Loading -> GroupRow("Checking…", subtitle = "Profile", leading = { RowBadge(Icons.Rounded.CloudOff, c.textSecondary, MaterialTheme.colorScheme.background) })
-                    ProfileStatus.Missing -> GroupRow("Not saved yet. Sign in again while online to save it.", subtitle = "Profile", leading = { RowBadge(Icons.Rounded.CloudOff, c.pending, c.pendingTint) })
-                    is ProfileStatus.Failed -> GroupRow(
-                        p.reason, subtitle = "Profile, tap to try again", onClick = vm::retryProfile,
-                        leading = { RowBadge(Icons.Rounded.CloudOff, MaterialTheme.colorScheme.error, c.pendingTint) },
-                    )
+        Column(Modifier.safeDrawingPadding()) {
+            when (val s = state) {
+                WorkplacesState.Loading -> CenteredLoading()
+                is WorkplacesState.SetupFailed -> SetupFailed(s.reason, onRetry = vm::retry, name = name, onOpenAccount = onOpenAccount)
+                is WorkplacesState.Ready -> {
+                    val selected = s.selected
+                    if (selected == null) NoWorkplaces(name = name, onCreate = vm::startCreate, onOpenAccount = onOpenAccount)
+                    else WorkplaceHome(selected, name, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) })
                 }
             }
-
-            Spacer(Modifier.height(Space.xl))
-            SecondaryButton(
-                "Sign out",
-                onClick = { confirmSignOut = true },
-                icon = Icons.AutoMirrored.Rounded.Logout,
-                loading = signingOut,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-    }
-
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of Cashflow?") },
-            text = { Text("Your records stay safe in the cloud. Data stored on this phone is cleared, and you'll need your password to sign in again.") },
-            confirmButton = {
-                TextButton(onClick = { confirmSignOut = false; vm.signOut() }) { Text("Sign out", color = c.brand) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
-        )
     }
 }
 
-/** "D. Sathvik" -> "Sathvik"; skips initials so the greeting uses a real name. */
+@Composable
+private fun TopBar(name: String, onOpenAccount: () -> Unit, start: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter - 4.dp, top = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { start() }
+        Avatar(name, onOpenAccount)
+    }
+}
+
+/** "Personal ▾" — the workplace switcher, top left as in the layout sketch. */
+@Composable
+private fun SwitcherChip(name: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(Radius.Pill)
+            .background(Cashflow.colors.group)
+            .clickable(onClickLabel = "Switch workplace", role = Role.Button, onClick = onClick)
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { contentDescription = "Workplace: $name. Switch workplace" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun Avatar(name: String, onClick: () -> Unit) {
+    val initials = name.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        .let { parts -> parts.firstOrNull { it.trimEnd('.').length > 1 } ?: parts.firstOrNull() }
+        ?.first()?.uppercase() ?: "?"
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = "Open account", role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Account" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Cashflow.colors.brand), contentAlignment = Alignment.Center) {
+            Text(initials, style = MaterialTheme.typography.titleSmall, color = Cashflow.colors.onBrand)
+        }
+    }
+}
+
+@Composable
+private fun WorkplaceHome(wp: Workplace, name: String, onOpenSwitcher: () -> Unit, onOpenAccount: () -> Unit, onEdit: () -> Unit) {
+    val c = Cashflow.colors
+    TopBar(name, onOpenAccount) { SwitcherChip(wp.name, onOpenSwitcher) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter)) {
+        Spacer(Modifier.height(Space.xl))
+        // The balance: the one loud element on the screen.
+        AmountText(wp.openingBalance, style = MaterialTheme.typography.displayLarge)
+        Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
+        Spacer(Modifier.height(Space.xl))
+
+        GroupHeading("This workplace")
+        Group {
+            GroupRow("Opening balance", subtitle = "Tap to change", onClick = onEdit) {
+                AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge)
+            }
+            GroupDivider()
+            GroupRow("Transactions", subtitle = "Income and expenses come in the next update") {
+                Text("0", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
+            }
+        }
+        Spacer(Modifier.height(Space.lg))
+    }
+}
+
+@Composable
+private fun NoWorkplaces(name: String, onCreate: () -> Unit, onOpenAccount: () -> Unit) {
+    TopBar(name, onOpenAccount) { LogoMark(size = 32.dp) }
+    Column(Modifier.fillMaxSize().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.Center) {
+        Text("No workplaces yet", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            "A workplace is a separate book of accounts, like Personal or Business. Each has its own balance and records.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Cashflow.colors.textSecondary,
+        )
+        Spacer(Modifier.height(Space.lg))
+        PrimaryButton("Create a workplace", onClick = onCreate, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(Space.xxl))
+    }
+}
+
+@Composable
+private fun SetupFailed(reason: String, onRetry: () -> Unit, name: String, onOpenAccount: () -> Unit) {
+    TopBar(name, onOpenAccount) { LogoMark(size = 32.dp) }
+    Column(Modifier.fillMaxSize().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.Center) {
+        Text("Couldn't open your books", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(Space.xs))
+        Text(reason, style = MaterialTheme.typography.bodyLarge, color = Cashflow.colors.textSecondary)
+        Spacer(Modifier.height(Space.lg))
+        SecondaryButton("Try again", onClick = onRetry, icon = Icons.Rounded.Refresh, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(Space.xxl))
+    }
+}
+
+@Composable
+private fun CenteredLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = Cashflow.colors.brand, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
+    }
+}
+
+/** "D. Sathvik" -> "Sathvik"; skips initials so a greeting uses a real name. */
 internal fun friendlyFirstName(fullName: String): String {
     val parts = fullName.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
     return parts.firstOrNull { it.trimEnd('.').length > 1 }?.trimEnd('.') ?: parts.firstOrNull() ?: "there"
