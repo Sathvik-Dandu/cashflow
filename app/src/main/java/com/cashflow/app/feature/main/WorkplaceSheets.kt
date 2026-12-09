@@ -59,7 +59,7 @@ import com.cashflow.app.data.workplace.WorkplaceContents
 /** Bottom sheet with the house padding; grows for the keyboard. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CashflowSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun CashflowSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -74,7 +74,7 @@ private fun CashflowSheet(onDismiss: () -> Unit, content: @Composable ColumnScop
 }
 
 @Composable
-private fun SheetTitle(text: String) {
+fun SheetTitle(text: String) {
     Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = Space.md))
 }
 

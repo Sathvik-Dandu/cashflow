@@ -92,10 +92,14 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Verified on phone: Personal auto-created, create + switch, edit, delete with counts, fallback selection
 
 ### Phase 4 — Transactions (income & expenses)
-- [ ] Add / edit / delete income & expense; amount, description, date+time
-- [ ] Categories: optional, **Uncategorized by default**, never auto-assigned; manage custom categories
-- [ ] History: search, filter (type, category, date range), sort
-- [ ] Double-submit protection (client-generated IDs)
+- [x] Add / edit / delete income & expense; amount, description, date+time
+- [x] Categories: optional, **Uncategorized by default**, never auto-assigned; manage custom categories
+- [x] History: search, filter (type, category, date range), sort
+- [x] Double-submit protection (client-generated IDs)
+- [x] Optimistic saves: lists update instantly, rows marked syncing until the cloud confirms; failures shown as messages
+- [x] Delete with Undo; deleting a category returns its transactions to Uncategorized atomically
+- [x] Verified on phone: add with new category, keyboard-only add, history, delete + undo
+- [x] Firestore rules for transactions and categories published and verified (create with category, edit, delete)
 
 ### Phase 5 — Dashboard
 - [ ] Available balance hero card + all summary figures for the selected workplace

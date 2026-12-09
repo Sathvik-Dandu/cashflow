@@ -47,11 +47,14 @@ fun AmountText(
         }
         val paise = amount.paiseAbs
         buildAnnotatedString {
-            if (prefix.isNotEmpty()) append(prefix)
             // Display sizes: small raised ₹ (the signature). Row sizes: ₹ on the baseline, a touch
             // smaller, because a raised glyph at 16sp reads as a stray tick.
             val symbolStyle = if (display) SpanStyle(fontSize = 0.5.em, baselineShift = BaselineShift(0.62f))
             else SpanStyle(fontSize = 0.9.em)
+            // At display size the sign sits with the raised ₹ ("−₹") instead of floating far left.
+            if (prefix.isNotEmpty()) {
+                if (display) withStyle(symbolStyle) { append(prefix) } else append(prefix)
+            }
             withStyle(symbolStyle) { append(Inr.SYMBOL) }
             if (display) append(" ") // hair space
             append(Inr.groupIndian(amount.rupeesAbs))

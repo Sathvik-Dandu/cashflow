@@ -1,5 +1,29 @@
 package com.cashflow.app.feature.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import com.cashflow.app.core.ui.components.AmountSign
+import com.cashflow.app.core.ui.components.QuietButton
+import com.cashflow.app.core.ui.components.RowBadge
+import com.cashflow.app.data.ledger.TxType
+import com.cashflow.app.feature.ledger.HistoryFilter
+import com.cashflow.app.feature.ledger.LedgerViewModel
+import com.cashflow.app.feature.ledger.TransactionRow
+import com.cashflow.app.feature.ledger.TypeFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +83,14 @@ import com.cashflow.app.feature.main.WorkplacesState
  * the opening balance; the full dashboard replaces the lower half in Phase 5.
  */
 @Composable
-fun HomeScreen(vm: MainViewModel, onOpenSwitcher: () -> Unit, onOpenAccount: () -> Unit) {
+fun HomeScreen(
+    vm: MainViewModel,
+    ledger: LedgerViewModel,
+    onOpenSwitcher: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenCategories: () -> Unit,
+) {
     val state by vm.workplaces.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
@@ -74,7 +105,7 @@ fun HomeScreen(vm: MainViewModel, onOpenSwitcher: () -> Unit, onOpenAccount: () 
                 is WorkplacesState.Ready -> {
                     val selected = s.selected
                     if (selected == null) NoWorkplaces(name = name, onCreate = vm::startCreate, onOpenAccount = onOpenAccount)
-                    else WorkplaceHome(selected, name, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) })
+                    else WorkplaceHome(selected, name, ledger, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories)
                 }
             }
         }
@@ -130,29 +161,109 @@ private fun Avatar(name: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkplaceHome(wp: Workplace, name: String, onOpenSwitcher: () -> Unit, onOpenAccount: () -> Unit, onEdit: () -> Unit) {
+private fun WorkplaceHome(
+    wp: Workplace,
+    name: String,
+    ledger: LedgerViewModel,
+    onOpenSwitcher: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenCategories: () -> Unit,
+) {
     val c = Cashflow.colors
-    TopBar(name, onOpenAccount) { SwitcherChip(wp.name, onOpenSwitcher) }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter)) {
-        Spacer(Modifier.height(Space.xl))
-        // The balance: the one loud element on the screen.
-        AmountText(wp.openingBalance, style = MaterialTheme.typography.displayLarge)
-        Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
-        Spacer(Modifier.height(Space.xl))
+    val data by ledger.data.collectAsStateWithLifecycle()
+    val totals = data.totals
+    val available = wp.openingBalance + totals.income - totals.expenses
+    val recent = data.transactions.take(RECENT_COUNT)
 
-        GroupHeading("This workplace")
-        Group {
-            GroupRow("Opening balance", subtitle = "Tap to change", onClick = onEdit) {
-                AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge)
-            }
-            GroupDivider()
-            GroupRow("Transactions", subtitle = "Income and expenses come in the next update") {
-                Text("0", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
+    TopBar(name, onOpenAccount) { SwitcherChip(wp.name, onOpenSwitcher) }
+    LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
+        item(key = "balance") {
+            Column {
+                Spacer(Modifier.height(Space.xl))
+                // The balance: the one loud element. It rolls up or down when it changes.
+                AnimatedContent(
+                    targetState = available,
+                    transitionSpec = {
+                        val up = targetState > initialState
+                        (slideInVertically(tween(260)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(260)))
+                            .togetherWith(slideOutVertically(tween(200)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(160)))
+                    },
+                    label = "balance",
+                ) { amount ->
+                    AmountText(amount, style = MaterialTheme.typography.displayLarge)
+                }
+                Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
+                Spacer(Modifier.height(Space.lg))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    PrimaryButton("Expense", onClick = { ledger.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Remove, modifier = Modifier.weight(1f))
+                    SecondaryButton("Income", onClick = { ledger.startAdd(TxType.INCOME) }, icon = Icons.Rounded.Add, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(Space.lg))
+                Group {
+                    GroupRow("Opening balance", subtitle = "Tap to change", onClick = onEdit) {
+                        AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    GroupDivider()
+                    GroupRow("Income", onClick = { ledger.updateFilter { HistoryFilter(type = TypeFilter.INCOME) }; onOpenHistory() }) {
+                        AmountText(totals.income, style = MaterialTheme.typography.bodyLarge, color = if (totals.income.isZero) Color.Unspecified else c.income, sign = if (totals.income.isZero) AmountSign.AUTO else AmountSign.PLUS)
+                    }
+                    GroupDivider()
+                    GroupRow("Expenses", onClick = { ledger.updateFilter { HistoryFilter(type = TypeFilter.EXPENSE) }; onOpenHistory() }) {
+                        AmountText(totals.expenses, style = MaterialTheme.typography.bodyLarge, sign = if (totals.expenses.isZero) AmountSign.AUTO else AmountSign.MINUS)
+                    }
+                }
+                Spacer(Modifier.height(Space.lg))
+                GroupHeading("Recent") {
+                    if (data.transactions.isNotEmpty()) QuietButton("See all", onClick = { ledger.updateFilter { HistoryFilter() }; onOpenHistory() })
+                }
             }
         }
-        Spacer(Modifier.height(Space.lg))
+        if (data.loaded && recent.isEmpty()) {
+            item(key = "empty") {
+                Group(Modifier.animateItem()) {
+                    Column(Modifier.fillMaxWidth().padding(Space.md)) {
+                        Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Log what you spend or earn with the buttons above. It saves to the cloud as you go.",
+                            style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+        items(recent, key = { it.id }) { tx ->
+            val first = tx.id == recent.first().id
+            val last = tx.id == recent.last().id
+            val shape = when {
+                first && last -> Radius.Group
+                first -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                last -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+                else -> RectangleShape
+            }
+            Column(Modifier.animateItem().clip(shape).background(c.group)) {
+                if (!first) GroupDivider()
+                TransactionRow(tx, data.categoryName(tx.categoryId), onClick = { ledger.startEdit(tx) }, showDate = true)
+            }
+        }
+        item(key = "categories") {
+            Column(Modifier.animateItem()) {
+                Spacer(Modifier.height(Space.lg))
+                Group {
+                    GroupRow(
+                        "Categories",
+                        subtitle = if (data.categories.isEmpty()) "Optional. Add your own labels" else "${data.categories.size} in this workplace",
+                        onClick = onOpenCategories,
+                        leading = { RowBadge(Icons.Rounded.Sell, c.textSecondary, MaterialTheme.colorScheme.background) },
+                    ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textFaint) }
+                }
+            }
+        }
     }
 }
+
+private const val RECENT_COUNT = 6
 
 @Composable
 private fun NoWorkplaces(name: String, onCreate: () -> Unit, onOpenAccount: () -> Unit) {

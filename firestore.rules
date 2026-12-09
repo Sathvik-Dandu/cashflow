@@ -52,17 +52,49 @@ service cloud.firestore {
         allow update: if isOwner(uid) && validWorkplace() && resource.data.deleting != true;
         allow delete: if isOwner(uid);
 
-        // Everything inside a workplace (transactions, lending, paid on behalf, categories, ...).
-        // Field-level validation for each record type is added in the phase that introduces it.
-        match /{collection}/{docId} {
+        // Income and expenses. Amounts are whole paise; a category, if set, must exist in this workplace.
+        match /transactions/{txId} {
+          function validTransaction() {
+            let d = request.resource.data;
+            return d.keys().hasOnly(['type', 'amountPaise', 'description', 'categoryId', 'occurredAt', 'source', 'createdAt', 'updatedAt'])
+              && d.type in ['income', 'expense']
+              && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+              && d.description is string && d.description.size() <= 120
+              && d.occurredAt is timestamp
+              && d.source in ['manual', 'transfer']
+              && d.createdAt is timestamp
+              && (d.categoryId == null
+                  || (d.categoryId is string
+                      && exists(/databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/categories/$(d.categoryId))));
+          }
           allow read: if isOwner(uid);
-          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
+          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validTransaction();
           allow delete: if isOwner(uid);
+        }
+
+        // Optional categories, each for income or for expenses.
+        match /categories/{categoryId} {
+          function validCategory() {
+            let d = request.resource.data;
+            return d.keys().hasOnly(['name', 'type', 'createdAt', 'updatedAt'])
+              && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+              && d.type in ['income', 'expense'];
+          }
+          allow read: if isOwner(uid);
+          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validCategory();
+          allow delete: if isOwner(uid);
+        }
+
+        // Lending and paid on behalf. Field-level validation is added in the phase that introduces them.
+        match /{collection}/{docId} {
+          allow read: if isOwner(uid) && collection in ['lendings', 'reimbursements'];
+          allow create, update: if isOwner(uid) && collection in ['lendings', 'reimbursements'] && workplaceActive(uid, wpId);
+          allow delete: if isOwner(uid) && collection in ['lendings', 'reimbursements'];
 
           match /{sub}/{subId} {
-            allow read: if isOwner(uid);
-            allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
-            allow delete: if isOwner(uid);
+            allow read: if isOwner(uid) && collection in ['lendings', 'reimbursements'];
+            allow create, update: if isOwner(uid) && collection in ['lendings', 'reimbursements'] && workplaceActive(uid, wpId);
+            allow delete: if isOwner(uid) && collection in ['lendings', 'reimbursements'];
           }
         }
       }
