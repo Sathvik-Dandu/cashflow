@@ -118,7 +118,11 @@ fun MainShell(uid: String) {
                 }
                 composable("$route/{id}") { entry ->
                     val id = entry.arguments?.getString("id").orEmpty()
-                    LendingDetailScreen(vm = owed, id = id, onBack = { nav.popBackStack("$route/{id}", inclusive = true) })
+                    LendingDetailScreen(
+                        vm = owed, id = id,
+                        onBack = { nav.popBackStack("$route/{id}", inclusive = true) },
+                        onOpenExpense = { txId -> ledgerData.transactions.firstOrNull { it.id == txId }?.let(ledger::startEdit) },
+                    )
                 }
             }
             composable("history") {
@@ -181,6 +185,12 @@ fun MainShell(uid: String) {
             onSave = ledger::saveTx,
             onDelete = { ledgerData.transactions.firstOrNull { it.id == e.id }?.let(ledger::deleteTx) },
             onDismiss = ledger::closeTxEditor,
+            onOpenRecord = {
+                e.linkedRecordId?.let { id ->
+                    ledger.closeTxEditor()
+                    nav.navigate("onbehalf/$id") { launchSingleTop = true }
+                }
+            },
         )
     }
     categoryEditor?.let { e ->
@@ -193,8 +203,8 @@ fun MainShell(uid: String) {
             onDismiss = ledger::closeCategoryEditor,
         )
     }
-    OwedSheets(lending)
-    OwedSheets(onBehalf)
+    OwedSheets(lending, ledgerData.categories)
+    OwedSheets(onBehalf, ledgerData.categories)
     categoryDelete?.let { d ->
         DeleteCategoryDialog(state = d, onConfirm = ledger::confirmDeleteCategory, onDismiss = ledger::cancelDeleteCategory)
     }

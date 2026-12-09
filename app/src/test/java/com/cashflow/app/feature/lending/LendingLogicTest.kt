@@ -86,4 +86,22 @@ class LendingLogicTest {
         val list = listOf(lend("a", "Ravi", 1, daysAgo = 5), lend("b", "Asha", 1, daysAgo = 2), lend("c", "ravi", 1, daysAgo = 0))
         assertEquals(listOf("ravi", "Asha"), knownPeople(list))
     }
+
+    @Test fun `moving the rest to expenses settles the record`() {
+        val moved = lend("m", "Meera", 3000, 1000, due = today.minusDays(3)).copy(converted = Paise.ofRupees(2000), linkedExpenseId = "conv-m")
+        assertEquals(LendingStatus.CONVERTED, moved.status)
+        assertTrue(moved.isSettled)
+        assertEquals(Paise.ZERO, moved.outstanding)
+        // Settled records are never overdue and aren't "open".
+        assertFalse(isOverdue(moved, today, zone))
+        assertNull(dueLabel(moved, today, zone))
+        assertTrue(applyLendingFilter(listOf(moved), LendingFilter(status = StatusFilter.OPEN)).isEmpty())
+        assertEquals(1, applyLendingFilter(listOf(moved), LendingFilter(status = StatusFilter.REPAID)).size)
+
+        val t = lendingTotals(listOf(moved, lend("o", "Ravi", 500)))
+        assertEquals(Paise.ofRupees(2000), t.converted)
+        assertEquals(Paise.ofRupees(500), t.outstanding)
+        assertEquals(1, t.open)
+        assertEquals(Paise.ZERO, personSummaries(listOf(moved)).single().outstanding)
+    }
 }

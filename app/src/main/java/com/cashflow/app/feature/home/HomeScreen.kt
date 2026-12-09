@@ -206,7 +206,7 @@ private fun WorkplaceHome(
             BalanceInputs(
                 opening = wp.openingBalance, income = totals.income, expenses = totals.expenses,
                 lent = lent.amount, lendingRepaid = lent.repaid,
-                paidOnBehalf = paidFor.amount, reimbursed = paidFor.repaid,
+                paidOnBehalf = paidFor.amount, reimbursed = paidFor.repaid, convertedToExpense = paidFor.converted,
             ),
         )
     }

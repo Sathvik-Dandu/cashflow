@@ -126,9 +126,12 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Phase 7 Firestore rules published and verified on device
 
 ### Phase 8 — Transfer to Expense
-- [ ] Dialog: original / reimbursed / outstanding, description, category, date, exact amount, final confirm
-- [ ] Atomic Firestore transaction: creates linked expense (deterministic ID = idempotent) + marks record converted
-- [ ] History preserved; expense visible in transactions with "From Paid on Behalf" tag
+- [x] Dialog: original / reimbursed / outstanding, description, category, date, exact amount, final confirm
+- [x] Atomic write (one batch): creates linked expense (deterministic ID `conv-{recordId}` = idempotent) + marks record converted; rules accept the two only together
+- [x] History preserved; expense visible in transactions with "From paid on behalf" tag; amount locked, removed only by undoing the move
+- [x] Undo the move (snackbar and from the record); deleting the record takes its expense along, and Undo restores both
+- [x] Rejected write shows an error and rolls back (verified against the old rules)
+- [x] Publish the Phase 8 Firestore rules and verify the move, undo and delete on device
 
 ### Phase 9 — Offline & sync polish
 - [ ] Offline banner (validated-network based), clears promptly

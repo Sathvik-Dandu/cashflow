@@ -47,13 +47,14 @@ fun LendingStatus.tone() = when (this) {
     LendingStatus.PENDING -> StatusTone.PENDING
     LendingStatus.PARTIAL -> StatusTone.PARTIAL
     LendingStatus.REPAID -> StatusTone.SETTLED
+    LendingStatus.CONVERTED -> StatusTone.NEUTRAL
 }
 
 /** One record in a list: who, what for / when due, and what's still owed. */
 @Composable
 fun LendingRow(l: Lending, terms: OwedTerms, onClick: () -> Unit, showPerson: Boolean = true) {
     val c = Cashflow.colors
-    val repaid = l.status == LendingStatus.REPAID
+    val repaid = l.isSettled
     val due = dueLabel(l)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.md, vertical = 12.dp),

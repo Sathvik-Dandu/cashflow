@@ -27,12 +27,20 @@ enum class OwedKind(
     ON_BEHALF(WorkplacePaths.REIMBURSEMENTS, WorkplacePaths.PAYMENTS, "paidAt", "reimbursedPaise"),
 }
 
-enum class LendingStatus { PENDING, PARTIAL, REPAID }
+enum class LendingStatus {
+    PENDING,
+    PARTIAL,
+    REPAID,
+
+    /** Paid on behalf only: the rest was moved to expenses (Transfer to Expense). */
+    CONVERTED,
+}
 
 /**
  * A lending or a paid-on-behalf record (see [OwedKind]). [repaid] is the running total paid back,
  * kept on the record itself (updated atomically with every payment write) so totals never need
- * every payment.
+ * every payment. A paid-on-behalf record can also have its remainder moved to expenses:
+ * [converted] is that amount and [linkedExpenseId] the expense it became.
  */
 data class Lending(
     val id: String,
@@ -44,11 +52,18 @@ data class Lending(
     val notes: String = "",
     val dueAtMillis: Long? = null,
     val createdAtMillis: Long = 0L,
+    val converted: Paise = Paise.ZERO,
+    val linkedExpenseId: String? = null,
     val pending: Boolean = false,
 ) {
-    val outstanding: Paise get() = amount - repaid
+    val outstanding: Paise get() = amount - repaid - converted
+
+    /** Nothing left to come back: fully repaid, or the rest moved to expenses. */
+    val isSettled: Boolean get() = !outstanding.isPositive
+
     val status: LendingStatus
         get() = when {
+            converted.isPositive -> LendingStatus.CONVERTED
             repaid.isZero -> LendingStatus.PENDING
             repaid < amount -> LendingStatus.PARTIAL
             else -> LendingStatus.REPAID

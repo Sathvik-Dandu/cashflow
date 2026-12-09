@@ -134,6 +134,7 @@ class LedgerRepository @Inject constructor(
             // Pending server timestamps read as null: treat as "just now" so new items sort first.
             createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
             source = getString("source") ?: TxSource.MANUAL,
+            linkedRecordId = getString("linkedRecordId"),
             pending = metadata.hasPendingWrites(),
         )
     }

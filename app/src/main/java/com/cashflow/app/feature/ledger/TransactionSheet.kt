@@ -51,7 +51,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.cashflow.app.core.money.AmountParser
 import com.cashflow.app.core.money.Inr
+import com.cashflow.app.core.ui.components.AmountText
+import com.cashflow.app.core.ui.components.QuietButton
 import com.cashflow.app.core.ui.components.BannerTone
 import com.cashflow.app.core.ui.components.CashflowTextField
 import com.cashflow.app.core.ui.components.MessageBanner
@@ -83,6 +86,8 @@ fun TransactionSheet(
     onSave: () -> Boolean,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** For a moved expense: opens the paid-on-behalf record it came from. */
+    onOpenRecord: () -> Unit = {},
 ) {
     val c = Cashflow.colors
     val haptics = LocalHapticFeedback.current
@@ -94,18 +99,31 @@ fun TransactionSheet(
     LaunchedEffect(state.id) { if (state.isNew) amountFocus.requestFocus() }
 
     CashflowSheet(onDismiss) {
-        SheetTitle(if (state.isNew) (if (income) "Add income" else "Add expense") else "Edit transaction")
-        TypeToggle(state.type, onType)
-        Spacer(Modifier.height(Space.lg))
+        SheetTitle(if (state.isNew) (if (income) "Add income" else "Add expense") else if (state.isTransfer) "Edit expense" else "Edit transaction")
+        if (state.isTransfer) {
+            // Moved from paid on behalf: the amount belongs to that record, so it can't change here.
+            AmountParser.parse(state.amount).let { r ->
+                if (r is AmountParser.Result.Ok) AmountText(r.amount, style = MaterialTheme.typography.displayMedium.copy(fontFamily = NumeralFont))
+            }
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                "Moved from paid on behalf. To change the amount or remove it, undo the move on that record.",
+                style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+            )
+            QuietButton("Open the record", onClick = onOpenRecord)
+        } else {
+            TypeToggle(state.type, onType)
+            Spacer(Modifier.height(Space.lg))
 
-        // The amount: same treatment as the balance, small raised ₹ and large rupees.
-        BigAmountInput(
-            amount = state.amount,
-            onAmount = onAmount,
-            color = if (income) c.income else MaterialTheme.colorScheme.onBackground,
-            error = state.amountError,
-            focusRequester = amountFocus,
-        )
+            // The amount: same treatment as the balance, small raised ₹ and large rupees.
+            BigAmountInput(
+                amount = state.amount,
+                onAmount = onAmount,
+                color = if (income) c.income else MaterialTheme.colorScheme.onBackground,
+                error = state.amountError,
+                focusRequester = amountFocus,
+            )
+        }
         Spacer(Modifier.height(Space.lg))
 
         CashflowTextField(
@@ -159,7 +177,7 @@ fun TransactionSheet(
             onClick = { save() },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (!state.isNew) {
+        if (!state.isNew && !state.isTransfer) {
             Spacer(Modifier.height(Space.xs))
             TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)

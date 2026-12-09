@@ -40,6 +40,7 @@ data class OwedTerms(
         LendingStatus.PENDING -> "Pending"
         LendingStatus.PARTIAL -> partialStatus
         LendingStatus.REPAID -> fullStatus
+        LendingStatus.CONVERTED -> "Moved to expenses"
     }
 
     /** For list rows and filters, where space is tight: "Part repaid". */
@@ -47,6 +48,7 @@ data class OwedTerms(
         LendingStatus.PENDING -> "Pending"
         LendingStatus.PARTIAL -> partialShort
         LendingStatus.REPAID -> fullShort
+        LendingStatus.CONVERTED -> "Moved"
     }
 
     fun filterLabel(f: StatusFilter) = when (f) {

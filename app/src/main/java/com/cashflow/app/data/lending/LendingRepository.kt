@@ -4,7 +4,10 @@ import com.cashflow.app.core.money.Paise
 import com.cashflow.app.core.network.ConnectivityMonitor
 import com.cashflow.app.core.result.AppResult
 import com.cashflow.app.core.result.cloudWrite
+import com.cashflow.app.data.ledger.TxSource
+import com.cashflow.app.data.ledger.TxType
 import com.cashflow.app.data.remote.FirestoreProvider
+import com.cashflow.app.data.workplace.WorkplacePaths.TRANSACTIONS
 import com.cashflow.app.data.workplace.WorkplacePaths.WORKPLACES
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -38,6 +41,9 @@ class LendingRepository @Inject constructor(
 
     private fun records(k: OwedKind, uid: String, wpId: String) =
         firestore.db.collection("users").document(uid).collection(WORKPLACES).document(wpId).collection(k.collection)
+
+    private fun transactions(uid: String, wpId: String) =
+        firestore.db.collection("users").document(uid).collection(WORKPLACES).document(wpId).collection(TRANSACTIONS)
 
     private fun payments(k: OwedKind, uid: String, wpId: String, recordId: String) =
         records(k, uid, wpId).document(recordId).collection(k.payments)
@@ -83,23 +89,39 @@ class LendingRepository @Inject constructor(
         Unit
     }
 
-    /** Deletes a record and all its payments in one atomic batch. Returns the payments, for Undo. */
-    suspend fun deleteLending(k: OwedKind, uid: String, wpId: String, id: String): AppResult<List<Repayment>> = cloudWrite(online) {
-        val pays = payments(k, uid, wpId, id).get().await()
+    /** What a delete removed, so Undo can put all of it back. */
+    class Deleted(val payments: List<Repayment>, internal val expense: Map<String, Any>?)
+
+    /**
+     * Deletes a record and all its payments in one atomic batch. A record whose remainder was moved
+     * to expenses takes that expense with it: the money it described never happened.
+     */
+    suspend fun deleteLending(k: OwedKind, uid: String, wpId: String, l: Lending): AppResult<Deleted> = cloudWrite(online) {
+        val pays = payments(k, uid, wpId, l.id).get().await()
+        val expenseRef = l.linkedExpenseId?.let { transactions(uid, wpId).document(it) }
+        val expense = expenseRef?.get()?.await()?.data
         val batch = firestore.db.batch()
         pays.documents.forEach { batch.delete(it.reference) }
-        batch.delete(records(k, uid, wpId).document(id))
+        expenseRef?.let { batch.delete(it) }
+        batch.delete(records(k, uid, wpId).document(l.id))
         batch.commit().await()
-        pays.documents.mapNotNull { it.toRepayment() }
+        Deleted(pays.documents.mapNotNull { it.toRepayment() }, expense)
     }
 
-    /** Puts back a deleted record exactly as it was, payments included. */
-    suspend fun restoreLending(k: OwedKind, uid: String, wpId: String, l: Lending, pays: List<Repayment>): AppResult<Unit> = cloudWrite(online) {
+    /** Puts back a deleted record exactly as it was, payments and moved expense included. */
+    suspend fun restoreLending(k: OwedKind, uid: String, wpId: String, l: Lending, deleted: Deleted): AppResult<Unit> = cloudWrite(online) {
+        val pays = deleted.payments
         val ref = records(k, uid, wpId).document(l.id)
         val batch = firestore.db.batch()
+        val restoreExpense = l.linkedExpenseId != null && deleted.expense != null
         batch.set(
             ref,
-            mapOf(
+            buildMap {
+                if (restoreExpense) {
+                    put("convertedPaise", l.converted.value)
+                    put("linkedExpenseId", l.linkedExpenseId)
+                }
+            } + mapOf(
                 "person" to l.person, "description" to l.description, "amountPaise" to l.amount.value,
                 k.backField to pays.fold(0L) { acc, p -> Math.addExact(acc, p.amount.value) },
                 k.dateField to Timestamp(Date(l.lentAtMillis)), "notes" to l.notes,
@@ -108,6 +130,7 @@ class LendingRepository @Inject constructor(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
+        if (restoreExpense) batch.set(transactions(uid, wpId).document(l.linkedExpenseId!!), deleted.expense!!)
         pays.forEach { p -> batch.set(ref.collection(k.payments).document(p.id), repaymentData(p, isNew = true)) }
         batch.commit().await()
         Unit
@@ -137,6 +160,53 @@ class LendingRepository @Inject constructor(
         Unit
     }
 
+    /**
+     * Transfer to Expense: moves what's still owed on a paid-on-behalf record into an expense, in one
+     * atomic batch. The expense ID is derived from the record, so a retry writes the same document
+     * instead of a second expense. The security rules accept the two writes only together.
+     */
+    suspend fun convertToExpense(
+        uid: String, wpId: String, l: Lending, description: String, categoryId: String?, occurredAtMillis: Long,
+    ): AppResult<String> = cloudWrite(online) {
+        val amount = l.outstanding
+        require(amount.isPositive) { "Nothing left to move" }
+        val expenseId = conversionExpenseId(l.id)
+        val batch = firestore.db.batch()
+        batch.set(
+            transactions(uid, wpId).document(expenseId),
+            mapOf(
+                "type" to TxType.EXPENSE.wire,
+                "amountPaise" to amount.value,
+                "description" to description.trim(),
+                "categoryId" to categoryId,
+                "occurredAt" to Timestamp(Date(occurredAtMillis)),
+                "source" to TxSource.TRANSFER,
+                "linkedRecordId" to l.id,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        batch.update(
+            records(OwedKind.ON_BEHALF, uid, wpId).document(l.id),
+            mapOf("convertedPaise" to amount.value, "linkedExpenseId" to expenseId, "updatedAt" to FieldValue.serverTimestamp()),
+        )
+        batch.commit().await()
+        expenseId
+    }
+
+    /** Reverses a move: the expense goes and the amount is owed again, in one atomic batch. */
+    suspend fun undoConversion(uid: String, wpId: String, l: Lending): AppResult<Unit> = cloudWrite(online) {
+        val expenseId = l.linkedExpenseId ?: return@cloudWrite Unit
+        val batch = firestore.db.batch()
+        batch.delete(transactions(uid, wpId).document(expenseId))
+        batch.update(
+            records(OwedKind.ON_BEHALF, uid, wpId).document(l.id),
+            mapOf("convertedPaise" to 0L, "linkedExpenseId" to null, "updatedAt" to FieldValue.serverTimestamp()),
+        )
+        batch.commit().await()
+        Unit
+    }
+
     private fun repaymentData(p: Repayment, isNew: Boolean): Map<String, Any> = buildMap {
         put("amountPaise", p.amount.value)
         put("paidAt", Timestamp(Date(p.paidAtMillis)))
@@ -158,6 +228,8 @@ class LendingRepository @Inject constructor(
             notes = getString("notes").orEmpty(),
             dueAtMillis = getTimestamp("dueAt")?.toDate()?.time,
             createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
+            converted = Paise(getLong("convertedPaise") ?: 0L),
+            linkedExpenseId = getString("linkedExpenseId"),
             pending = metadata.hasPendingWrites(),
         )
     }
@@ -174,3 +246,6 @@ class LendingRepository @Inject constructor(
         )
     }
 }
+
+/** The expense a paid-on-behalf record turns into. Fixed per record, so moving it twice is impossible. */
+fun conversionExpenseId(recordId: String) = "conv-$recordId"

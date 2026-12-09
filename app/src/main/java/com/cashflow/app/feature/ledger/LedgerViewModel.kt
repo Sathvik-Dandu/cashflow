@@ -60,9 +60,13 @@ data class TxEditorState(
     val occurredAtMillis: Long = System.currentTimeMillis(),
     val createdAtMillis: Long = 0L,
     val source: String = TxSource.MANUAL,
+    /** Set for an expense moved from paid on behalf: its amount and type are fixed. */
+    val linkedRecordId: String? = null,
     val amountError: String? = null,
     val error: String? = null,
-)
+) {
+    val isTransfer get() = source == TxSource.TRANSFER
+}
 
 data class CategoryEditorState(
     val id: String,
@@ -139,6 +143,7 @@ class LedgerViewModel @Inject constructor(
             amount = AmountParser.toEditableText(tx.amount),
             description = tx.description, categoryId = tx.categoryId,
             occurredAtMillis = tx.occurredAtMillis, createdAtMillis = tx.createdAtMillis, source = tx.source,
+            linkedRecordId = tx.linkedRecordId,
         )
     }
 
@@ -179,6 +184,8 @@ class LedgerViewModel @Inject constructor(
 
     /** Deletes at once (the row disappears) and offers Undo once the cloud confirms. */
     fun deleteTx(tx: Transaction) {
+        // A moved expense is removed by undoing the move on its record, never on its own.
+        if (tx.isTransfer) return
         val sc = scope.value ?: return
         if (!connectivity.currentlyOnline()) {
             _txEditor.update { it?.copy(error = AppError.NoInternet.userMessage()) }

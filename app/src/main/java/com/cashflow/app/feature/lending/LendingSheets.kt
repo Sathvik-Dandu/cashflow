@@ -60,9 +60,12 @@ import com.cashflow.app.feature.main.CashflowSheet
 import com.cashflow.app.feature.main.SheetTitle
 import java.time.ZoneId
 
-/** The record and payment sheets for one kind, shown over whatever screen is open. */
+/**
+ * The record and payment sheets for one kind, shown over whatever screen is open, plus the
+ * Transfer to Expense sheet for paid on behalf. [categories] are the workplace's categories.
+ */
 @Composable
-fun OwedSheets(vm: OwedViewModel) {
+fun OwedSheets(vm: OwedViewModel, categories: List<com.cashflow.app.data.ledger.Category>) {
     val editor by vm.editor.collectAsStateWithLifecycle()
     val paymentEditor by vm.repaymentEditor.collectAsStateWithLifecycle()
     val data by vm.data.collectAsStateWithLifecycle()
@@ -88,6 +91,23 @@ fun OwedSheets(vm: OwedViewModel) {
             onDelete = { payments.firstOrNull { it.id == e.id }?.let { vm.deleteRepayment(e.lendingId, it) } },
             onDismiss = vm::closeRepaymentEditor,
         )
+    }
+    if (vm is OnBehalfViewModel) {
+        val convert by vm.convert.collectAsStateWithLifecycle()
+        convert?.let { e ->
+            val record = data.byId[e.recordId]
+            if (record == null) vm.closeConvert()
+            else ConvertSheet(
+                state = e,
+                record = record,
+                categories = categories,
+                onChange = vm::editConvert,
+                onRequest = vm::requestConvert,
+                onConfirm = { vm.confirmConvert(categories.mapTo(HashSet()) { it.id }) },
+                onCancelConfirm = vm::cancelConfirm,
+                onDismiss = vm::closeConvert,
+            )
+        }
     }
 }
 

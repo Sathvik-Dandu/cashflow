@@ -10,9 +10,11 @@ enum class TxType(val wire: String) {
     }
 }
 
-/** Where a transaction came from. Transfer-to-expense records arrive in Phase 8. */
+/** Where a transaction came from. */
 object TxSource {
     const val MANUAL = "manual"
+
+    /** Moved from a paid-on-behalf record (Transfer to Expense); [Transaction.linkedRecordId] names it. */
     const val TRANSFER = "transfer"
 }
 
@@ -26,9 +28,13 @@ data class Transaction(
     val occurredAtMillis: Long,
     val createdAtMillis: Long,
     val source: String = TxSource.MANUAL,
+    /** For a moved expense, the paid-on-behalf record it came from. */
+    val linkedRecordId: String? = null,
     /** Saved on this phone, not yet confirmed by the cloud. */
     val pending: Boolean = false,
-)
+) {
+    val isTransfer get() = source == TxSource.TRANSFER
+}
 
 data class Category(
     val id: String,

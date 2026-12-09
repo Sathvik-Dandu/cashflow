@@ -12,15 +12,19 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** Totals across records: the original [amount] (lent / paid for), what's come back, and how many are open. */
-data class LendingTotals(val amount: Paise, val repaid: Paise, val open: Int) {
-    val outstanding get() = amount - repaid
+/**
+ * Totals across records: the original [amount] (lent / paid for), what's come back, what was moved
+ * to expenses, and how many are still open.
+ */
+data class LendingTotals(val amount: Paise, val repaid: Paise, val converted: Paise, val open: Int) {
+    val outstanding get() = amount - repaid - converted
 }
 
 fun lendingTotals(list: List<Lending>) = LendingTotals(
     amount = list.sumOfPaise { it.amount },
     repaid = list.sumOfPaise { it.repaid },
-    open = list.count { it.status != LendingStatus.REPAID },
+    converted = list.sumOfPaise { it.converted },
+    open = list.count { !it.isSettled },
 )
 
 /** Labels come from [OwedTerms.filterLabel], since they differ by kind. */
@@ -28,11 +32,11 @@ enum class StatusFilter {
     OPEN, ALL, PENDING, PARTIAL, REPAID;
 
     fun matches(s: LendingStatus) = when (this) {
-        OPEN -> s != LendingStatus.REPAID
+        OPEN -> s == LendingStatus.PENDING || s == LendingStatus.PARTIAL
         ALL -> true
         PENDING -> s == LendingStatus.PENDING
         PARTIAL -> s == LendingStatus.PARTIAL
-        REPAID -> s == LendingStatus.REPAID
+        REPAID -> s == LendingStatus.REPAID || s == LendingStatus.CONVERTED
     }
 }
 
@@ -75,7 +79,7 @@ fun applyLendingFilter(list: List<Lending>, f: LendingFilter): List<Lending> {
         LendingSort.AMOUNT -> filtered.sortedWith(compareByDescending<Lending> { it.amount }.then(newest))
         // Open records with a due date first (soonest first), then open without one, then repaid.
         LendingSort.DUE -> filtered.sortedWith(
-            compareBy<Lending> { if (it.status == LendingStatus.REPAID) 2 else if (it.dueAtMillis == null) 1 else 0 }
+            compareBy<Lending> { if (it.isSettled) 2 else if (it.dueAtMillis == null) 1 else 0 }
                 .thenBy { it.dueAtMillis ?: Long.MAX_VALUE }.then(newest),
         )
     }
@@ -89,10 +93,11 @@ data class PersonSummary(
     val name: String,
     val lent: Paise,
     val repaid: Paise,
+    val converted: Paise,
     val records: Int,
     val open: Int,
 ) {
-    val outstanding get() = lent - repaid
+    val outstanding get() = lent - repaid - converted
 }
 
 /** One line per person: most still owed first, then by name. */
@@ -103,8 +108,9 @@ fun personSummaries(list: List<Lending>): List<PersonSummary> =
             name = ls.sortedWith(newest).first().person.trim(),
             lent = ls.sumOfPaise { it.amount },
             repaid = ls.sumOfPaise { it.repaid },
+            converted = ls.sumOfPaise { it.converted },
             records = ls.size,
-            open = ls.count { it.status != LendingStatus.REPAID },
+            open = ls.count { !it.isSettled },
         )
     }.sortedWith(compareByDescending<PersonSummary> { it.outstanding }.thenBy { it.name.lowercase(Locale.ROOT) })
 
@@ -113,14 +119,14 @@ fun knownPeople(list: List<Lending>): List<String> =
     list.sortedWith(newest).map { it.person.trim() }.distinctBy { personKey(it) }
 
 fun isOverdue(l: Lending, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Boolean =
-    l.status != LendingStatus.REPAID && l.dueAtMillis != null && localDate(l.dueAtMillis, zone) < today
+    !l.isSettled && l.dueAtMillis != null && localDate(l.dueAtMillis, zone) < today
 
 private val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val longDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 /** "Due today", "Due tomorrow", "Due in 5 days", "Overdue by 3 days", "Due 12 Jan". Null when repaid or no due date. */
 fun dueLabel(l: Lending, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
-    if (l.status == LendingStatus.REPAID || l.dueAtMillis == null) return null
+    if (l.isSettled || l.dueAtMillis == null) return null
     val due = localDate(l.dueAtMillis, zone)
     val days = ChronoUnit.DAYS.between(today, due)
     return when {

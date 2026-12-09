@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
@@ -35,6 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,8 @@ import com.cashflow.app.core.ui.components.GroupDivider
 import com.cashflow.app.core.ui.components.GroupHeading
 import com.cashflow.app.core.ui.components.GroupRow
 import com.cashflow.app.core.ui.components.PrimaryButton
+import com.cashflow.app.core.ui.components.QuietButton
+import com.cashflow.app.core.ui.components.SecondaryButton
 import com.cashflow.app.core.ui.components.StatusPill
 import com.cashflow.app.core.ui.theme.Cashflow
 import com.cashflow.app.core.ui.theme.NumeralFont
@@ -60,12 +66,13 @@ import com.cashflow.app.feature.ledger.SyncingMark
 import com.cashflow.app.feature.ledger.whenLabel
 
 @Composable
-fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit) {
+fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit, onOpenExpense: (String) -> Unit = {}) {
     val data by vm.data.collectAsStateWithLifecycle()
     val repayments by vm.repayments.collectAsStateWithLifecycle()
     val lending = data.byId[id]
     val c = Cashflow.colors
     val t = vm.terms
+    var confirmUndo by remember { mutableStateOf(false) }
 
     LaunchedEffect(id) { vm.open(id) }
     // Deleted (here or on another phone): nothing left to show.
@@ -84,15 +91,25 @@ fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit) {
             if (lending == null) return@Column
             LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
                 item(key = "head") { Header(lending, t) }
-                if (lending.status != LendingStatus.REPAID) {
+                if (!lending.isSettled) {
                     item(key = "action") {
-                        PrimaryButton(
-                            "Record ${t.paymentNoun}", onClick = { vm.startRepayment(lending) }, icon = Icons.Rounded.Add,
-                            modifier = Modifier.fillMaxWidth().padding(top = Space.lg).animateItem(),
-                        )
+                        Column(Modifier.animateItem()) {
+                            PrimaryButton(
+                                "Record ${t.paymentNoun}", onClick = { vm.startRepayment(lending) }, icon = Icons.Rounded.Add,
+                                modifier = Modifier.fillMaxWidth().padding(top = Space.lg),
+                            )
+                            if (vm is OnBehalfViewModel) {
+                                SecondaryButton(
+                                    "Move to expenses", onClick = { vm.startConvert(lending) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
+                                )
+                            }
+                        }
                     }
                 }
-                item(key = "info") { Info(lending, t) }
+                item(key = "info") {
+                    Info(lending, t, onOpenExpense = { lending.linkedExpenseId?.let(onOpenExpense) }, onUndoMove = { confirmUndo = true })
+                }
                 item(key = "repayments-head") {
                     Column(Modifier.animateItem()) {
                         Spacer(Modifier.height(Space.lg))
@@ -117,12 +134,17 @@ fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit) {
             }
         }
     }
+
+    if (confirmUndo && lending != null && vm is OnBehalfViewModel) {
+        UndoConversionDialog(lending, onConfirm = { confirmUndo = false; vm.undoConversion(lending) }, onDismiss = { confirmUndo = false })
+    }
 }
 
 @Composable
 private fun Header(l: Lending, t: OwedTerms) {
     val c = Cashflow.colors
     val repaid = l.status == LendingStatus.REPAID
+    val moved = l.status == LendingStatus.CONVERTED
     Column(Modifier.padding(top = Space.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(l.person, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -133,7 +155,11 @@ private fun Header(l: Lending, t: OwedTerms) {
         }
         Spacer(Modifier.height(Space.lg))
         AnimatedContent(
-            if (repaid) l.amount else l.outstanding,
+            when {
+                repaid -> l.amount
+                moved -> l.converted
+                else -> l.outstanding
+            },
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
             label = "owed",
         ) { amount ->
@@ -141,7 +167,11 @@ private fun Header(l: Lending, t: OwedTerms) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(
-                if (repaid) t.backInFull else "Still to come back",
+                when {
+                    repaid -> t.backInFull
+                    moved -> "Counted as your expense"
+                    else -> "Still to come back"
+                },
                 style = MaterialTheme.typography.bodyLarge, color = c.textSecondary,
             )
             StatusPill(t.statusLabel(l.status), l.status.tone())
@@ -160,10 +190,20 @@ private fun Header(l: Lending, t: OwedTerms) {
 }
 
 @Composable
-private fun Info(l: Lending, t: OwedTerms) {
+private fun Info(l: Lending, t: OwedTerms, onOpenExpense: () -> Unit, onUndoMove: () -> Unit) {
     val c = Cashflow.colors
     Column {
         Spacer(Modifier.height(Space.lg))
+        if (l.converted.isPositive) {
+            Group {
+                GroupRow("Moved to expenses", subtitle = "Tap to see the expense", onClick = onOpenExpense) {
+                    AmountText(l.converted, style = MaterialTheme.typography.bodyLarge)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textFaint)
+                }
+            }
+            QuietButton("Undo move", onClick = onUndoMove, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.height(Space.sm))
+        }
         Group {
             GroupRow(t.dateLabel) { Text(whenLabel(l.lentAtMillis), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
             GroupDivider()

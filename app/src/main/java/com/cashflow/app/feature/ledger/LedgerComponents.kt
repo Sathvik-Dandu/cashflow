@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.cashflow.app.core.money.Inr
 import com.cashflow.app.core.ui.components.AmountSign
 import com.cashflow.app.core.ui.components.AmountText
+import com.cashflow.app.core.ui.components.StatusPill
+import com.cashflow.app.core.ui.components.StatusTone
 import com.cashflow.app.core.ui.theme.Cashflow
 import com.cashflow.app.core.ui.theme.Radius
 import com.cashflow.app.core.ui.theme.Space
@@ -84,7 +86,9 @@ fun TransactionRow(tx: Transaction, categoryName: String, onClick: () -> Unit, m
                     style = MaterialTheme.typography.bodySmall,
                     color = if (tx.categoryId == null) c.textFaint else c.textSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (tx.isTransfer) StatusPill("From paid on behalf", StatusTone.NEUTRAL)
             }
         }
         Column(horizontalAlignment = Alignment.End) {

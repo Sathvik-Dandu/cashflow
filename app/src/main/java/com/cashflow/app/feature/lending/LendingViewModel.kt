@@ -22,6 +22,7 @@ import com.cashflow.app.data.lending.MAX_PERSON
 import com.cashflow.app.data.lending.MAX_REPAYMENT_NOTE
 import com.cashflow.app.data.lending.OwedKind
 import com.cashflow.app.data.lending.Repayment
+import com.cashflow.app.data.ledger.MAX_DESCRIPTION
 import com.cashflow.app.feature.ledger.amountError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -62,8 +63,10 @@ data class LendingEditorState(
     val dueAtMillis: Long? = null,
     val notes: String = "",
     val createdAtMillis: Long = 0L,
-    /** Already repaid (edit only): the amount can't go below it. */
+    /** Already paid back (edit only). */
     val repaid: Paise = Paise.ZERO,
+    /** Already moved to expenses (edit only). Together with [repaid], the floor for the amount. */
+    val converted: Paise = Paise.ZERO,
     val personError: String? = null,
     val amountError: String? = null,
     val error: String? = null,
@@ -86,35 +89,110 @@ data class RepaymentEditorState(
     val isNew get() = previous == null
 }
 
-private data class Scope(val uid: String, val wpId: String)
+data class OwedScope(val uid: String, val wpId: String)
 
 @HiltViewModel
 class LendingViewModel @Inject constructor(
     sessions: SessionRepository, repo: LendingRepository, connectivity: ConnectivityMonitor, messenger: Messenger, appScope: CoroutineScope,
 ) : OwedViewModel(OwedKind.LENDING, sessions, repo, connectivity, messenger, appScope)
 
+/** Paid on behalf, which can also move what's still owed to expenses (Transfer to Expense). */
 @HiltViewModel
 class OnBehalfViewModel @Inject constructor(
     sessions: SessionRepository, repo: LendingRepository, connectivity: ConnectivityMonitor, messenger: Messenger, appScope: CoroutineScope,
-) : OwedViewModel(OwedKind.ON_BEHALF, sessions, repo, connectivity, messenger, appScope)
+) : OwedViewModel(OwedKind.ON_BEHALF, sessions, repo, connectivity, messenger, appScope) {
+
+    private val _convert = MutableStateFlow<ConvertState?>(null)
+    val convert: StateFlow<ConvertState?> = _convert.asStateFlow()
+
+    fun startConvert(l: Lending) {
+        if (l.isSettled) return
+        val what = l.description.ifBlank { "Paid" }
+        _convert.value = ConvertState(
+            recordId = l.id,
+            description = "$what for ${l.person}".take(MAX_DESCRIPTION),
+            occurredAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    fun editConvert(transform: (ConvertState) -> ConvertState) = _convert.update { it?.let(transform)?.copy(error = null) }
+
+    fun closeConvert() { _convert.value = null }
+
+    /** Asks for the final confirmation (the button on the sheet). */
+    fun requestConvert() = _convert.update { it?.copy(confirming = true, error = null) }
+
+    fun cancelConfirm() = _convert.update { it?.copy(confirming = false) }
+
+    /** After the final confirmation: closes the sheet and moves the money in one atomic write. */
+    fun confirmConvert(validCategoryIds: Set<String>) {
+        val e = _convert.value ?: return
+        val sc = scope.value ?: return
+        val l = data.value.byId[e.recordId]
+        if (l == null || l.isSettled) {
+            _convert.value = e.copy(confirming = false, error = "Nothing is owed on this record any more.")
+            return
+        }
+        if (!connectivity.currentlyOnline()) {
+            _convert.value = e.copy(confirming = false, error = AppError.NoInternet.userMessage())
+            return
+        }
+        _convert.value = null
+        val amount = l.outstanding
+        appScope.launch {
+            val r = repo.convertToExpense(
+                sc.uid, sc.wpId, l, e.description.trim().take(MAX_DESCRIPTION),
+                e.categoryId?.takeIf { it in validCategoryIds }, e.occurredAtMillis,
+            )
+            when (r) {
+                is AppResult.Ok -> messenger.show(UiMessage("${amount.toInr()} moved to expenses", actionLabel = "Undo") {
+                    // The record as it now stands, pointing at its new expense.
+                    undoConversion(l.copy(converted = amount, linkedExpenseId = r.value))
+                })
+                is AppResult.Err -> messenger.error(failure("move this to expenses", r.error))
+            }
+        }
+    }
+
+    /** Takes the expense back out: the amount is owed again. */
+    fun undoConversion(l: Lending) {
+        val sc = scope.value ?: return
+        if (l.linkedExpenseId == null) return
+        if (!connectivity.currentlyOnline()) {
+            messenger.error(AppError.NoInternet.userMessage())
+            return
+        }
+        background("the undo") { repo.undoConversion(sc.uid, sc.wpId, l) }
+    }
+}
+
+/** The Transfer to Expense sheet. The amount is not editable: it is exactly what's still owed. */
+data class ConvertState(
+    val recordId: String,
+    val description: String,
+    val categoryId: String? = null,
+    val occurredAtMillis: Long,
+    val confirming: Boolean = false,
+    val error: String? = null,
+)
 
 /** Lent money or paid on behalf (see [OwedKind]) for the selected workplace: list, details and both sheets. */
 @OptIn(ExperimentalCoroutinesApi::class)
 abstract class OwedViewModel(
     val kind: OwedKind,
     sessions: SessionRepository,
-    private val repo: LendingRepository,
-    private val connectivity: ConnectivityMonitor,
-    private val messenger: Messenger,
-    private val appScope: CoroutineScope,
+    protected val repo: LendingRepository,
+    protected val connectivity: ConnectivityMonitor,
+    protected val messenger: Messenger,
+    protected val appScope: CoroutineScope,
 ) : ViewModel() {
 
     val terms = kind.terms()
 
     private val workplaceId = MutableStateFlow<String?>(null)
 
-    private val scope: StateFlow<Scope?> = combine(sessions.session, workplaceId) { s, wp ->
-        if (s is Session.SignedIn && wp != null) Scope(s.uid, wp) else null
+    protected val scope: StateFlow<OwedScope?> = combine(sessions.session, workplaceId) { s, wp ->
+        if (s is Session.SignedIn && wp != null) OwedScope(s.uid, wp) else null
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setWorkplace(id: String?) {
@@ -166,7 +244,7 @@ abstract class OwedViewModel(
         _editor.value = LendingEditorState(
             id = l.id, isNew = false, person = l.person, amount = AmountParser.toEditableText(l.amount),
             description = l.description, lentAtMillis = l.lentAtMillis, dueAtMillis = l.dueAtMillis,
-            notes = l.notes, createdAtMillis = l.createdAtMillis, repaid = l.repaid,
+            notes = l.notes, createdAtMillis = l.createdAtMillis, repaid = l.repaid, converted = l.converted,
         )
     }
 
@@ -182,7 +260,10 @@ abstract class OwedViewModel(
         val personError = if (person.isEmpty()) terms.personMissing else null
         val amountErr = when {
             parsed is AmountParser.Result.Invalid -> amountError(parsed.reason)
-            (parsed as AmountParser.Result.Ok).amount < e.repaid -> "${e.repaid.toInr()} is already ${terms.backLabel.lowercase()}, so the amount can't be less than that."
+            (parsed as AmountParser.Result.Ok).amount < e.repaid + e.converted -> when {
+                e.converted.isZero -> "${e.repaid.toInr()} is already ${terms.backLabel.lowercase()}, so the amount can't be less than that."
+                else -> "${(e.repaid + e.converted).toInr()} is already settled, so the amount can't be less than that."
+            }
             else -> null
         }
         if (personError != null || amountErr != null) {
@@ -195,7 +276,7 @@ abstract class OwedViewModel(
         }
         val l = Lending(
             id = e.id, person = person.take(MAX_PERSON), description = e.description.trim().take(MAX_LENDING_DESCRIPTION),
-            amount = (parsed as AmountParser.Result.Ok).amount, repaid = e.repaid, lentAtMillis = e.lentAtMillis,
+            amount = (parsed as AmountParser.Result.Ok).amount, repaid = e.repaid, converted = e.converted, lentAtMillis = e.lentAtMillis,
             notes = e.notes.trim().take(MAX_NOTES), dueAtMillis = e.dueAtMillis, createdAtMillis = e.createdAtMillis,
         )
         _editor.value = null
@@ -213,7 +294,7 @@ abstract class OwedViewModel(
         _editor.value = null
         onDeleted()
         appScope.launch {
-            when (val r = repo.deleteLending(kind, sc.uid, sc.wpId, l.id)) {
+            when (val r = repo.deleteLending(kind, sc.uid, sc.wpId, l)) {
                 is AppResult.Ok -> messenger.show(UiMessage(terms.deleted(l.person), actionLabel = "Undo") {
                     background("the restored ${terms.recordNoun}") { repo.restoreLending(kind, sc.uid, sc.wpId, l, r.value) }
                 })
@@ -285,14 +366,14 @@ abstract class OwedViewModel(
 
     // ---- Helpers ----
 
-    private fun background(what: String, write: suspend () -> AppResult<Unit>) {
+    protected fun background(what: String, write: suspend () -> AppResult<Unit>) {
         appScope.launch {
             val r = write()
             if (r is AppResult.Err) messenger.error(failure("save $what", r.error))
         }
     }
 
-    private fun failure(action: String, error: AppError): String = when (error) {
+    protected fun failure(action: String, error: AppError): String = when (error) {
         AppError.ServerUnavailable -> "The cloud is slow to respond. Cashflow keeps trying to $action and marks it as syncing until it's done."
         else -> "Couldn't $action. ${error.userMessage()}"
     }

@@ -52,24 +52,45 @@ service cloud.firestore {
         allow update: if isOwner(uid) && validWorkplace() && resource.data.deleting != true;
         allow delete: if isOwner(uid);
 
+        function recordPath(uid, wpId, recordId) {
+          return /databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/reimbursements/$(recordId);
+        }
+
         // Income and expenses. Amounts are whole paise; a category, if set, must exist in this workplace.
+        // An expense with source 'transfer' was moved from a paid-on-behalf record: it is only accepted
+        // in the same write that marks that record converted by exactly its amount, and points back here.
         match /transactions/{txId} {
+          function transferMatchesRecord() {
+            let d = request.resource.data;
+            let rec = getAfter(recordPath(uid, wpId, d.linkedRecordId)).data;
+            return d.type == 'expense' && d.linkedRecordId is string
+              && rec.get('linkedExpenseId', null) == txId && rec.get('convertedPaise', 0) == d.amountPaise;
+          }
           function validTransaction() {
             let d = request.resource.data;
-            return d.keys().hasOnly(['type', 'amountPaise', 'description', 'categoryId', 'occurredAt', 'source', 'createdAt', 'updatedAt'])
+            return d.keys().hasOnly(['type', 'amountPaise', 'description', 'categoryId', 'occurredAt', 'source', 'linkedRecordId', 'createdAt', 'updatedAt'])
               && d.type in ['income', 'expense']
               && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
               && d.description is string && d.description.size() <= 120
               && d.occurredAt is timestamp
-              && d.source in ['manual', 'transfer']
+              && ((d.source == 'manual' && d.get('linkedRecordId', null) == null)
+                  || (d.source == 'transfer' && transferMatchesRecord()))
               && d.createdAt is timestamp
               && (d.categoryId == null
                   || (d.categoryId is string
                       && exists(/databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/categories/$(d.categoryId))));
           }
           allow read: if isOwner(uid);
-          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validTransaction();
-          allow delete: if isOwner(uid);
+          allow create: if isOwner(uid) && workplaceActive(uid, wpId) && validTransaction();
+          // A moved expense stays one: it can't be turned back into a manual entry.
+          allow update: if isOwner(uid) && workplaceActive(uid, wpId) && validTransaction()
+            && request.resource.data.source == resource.data.get('source', 'manual');
+          // A moved expense goes only together with its move (undo) or its record, or with the workplace.
+          allow delete: if isOwner(uid)
+            && (resource.data.get('source', 'manual') != 'transfer'
+                || !existsAfter(recordPath(uid, wpId, resource.data.linkedRecordId))
+                || getAfter(recordPath(uid, wpId, resource.data.linkedRecordId)).data.get('linkedExpenseId', null) != txId
+                || get(workplacePath(uid, wpId)).data.deleting == true);
         }
 
         // Optional categories, each for income or for expenses.
@@ -138,14 +159,36 @@ service cloud.firestore {
 
         // Paid on behalf: money you paid for someone else, to be reimbursed. Same shape as a lending;
         // reimbursedPaise is the running total of its payments, kept in step the same way.
+        // convertedPaise is what was moved to expenses (Transfer to Expense), with linkedExpenseId
+        // naming that expense; reimbursed + converted never exceeds the amount.
         match /reimbursements/{recordId} {
+          function txPath(txId) {
+            return /databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/transactions/$(txId);
+          }
+          // The converted amount only changes together with its expense: moved (the expense exists
+          // after this write with the same amount and points back) or undone (the expense is gone).
+          function conversionConsistent() {
+            let d = request.resource.data;
+            let conv = d.get('convertedPaise', 0);
+            let before = resource == null ? 0 : resource.data.get('convertedPaise', 0);
+            let linked = d.get('linkedExpenseId', null);
+            return (conv == before && linked == (resource == null ? null : resource.data.get('linkedExpenseId', null)))
+              || (conv == 0 && linked == null && !existsAfter(txPath(resource.data.linkedExpenseId)))
+              || (conv > 0 && linked is string && existsAfter(txPath(linked))
+                  && getAfter(txPath(linked)).data.amountPaise == conv
+                  && getAfter(txPath(linked)).data.source == 'transfer'
+                  && getAfter(txPath(linked)).data.linkedRecordId == recordId);
+          }
           function validRecord() {
             let d = request.resource.data;
-            return d.keys().hasOnly(['person', 'description', 'amountPaise', 'reimbursedPaise', 'paidAt', 'notes', 'dueAt', 'createdAt', 'updatedAt'])
+            return d.keys().hasOnly(['person', 'description', 'amountPaise', 'reimbursedPaise', 'convertedPaise', 'linkedExpenseId', 'paidAt', 'notes', 'dueAt', 'createdAt', 'updatedAt'])
               && d.person is string && d.person.size() > 0 && d.person.size() <= 60
               && d.description is string && d.description.size() <= 120
               && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
-              && d.reimbursedPaise is int && d.reimbursedPaise >= 0 && d.reimbursedPaise <= d.amountPaise
+              && d.reimbursedPaise is int && d.reimbursedPaise >= 0
+              && d.get('convertedPaise', 0) is int && d.get('convertedPaise', 0) >= 0
+              && d.reimbursedPaise + d.get('convertedPaise', 0) <= d.amountPaise
+              && conversionConsistent()
               && d.paidAt is timestamp
               && d.notes is string && d.notes.size() <= 500
               && (d.dueAt == null || d.dueAt is timestamp)
