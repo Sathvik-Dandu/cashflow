@@ -136,16 +136,52 @@ service cloud.firestore {
           }
         }
 
-        // Paid on behalf. Field-level validation is added in the phase that introduces it.
-        match /reimbursements/{docId} {
+        // Paid on behalf: money you paid for someone else, to be reimbursed. Same shape as a lending;
+        // reimbursedPaise is the running total of its payments, kept in step the same way.
+        match /reimbursements/{recordId} {
+          function validRecord() {
+            let d = request.resource.data;
+            return d.keys().hasOnly(['person', 'description', 'amountPaise', 'reimbursedPaise', 'paidAt', 'notes', 'dueAt', 'createdAt', 'updatedAt'])
+              && d.person is string && d.person.size() > 0 && d.person.size() <= 60
+              && d.description is string && d.description.size() <= 120
+              && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+              && d.reimbursedPaise is int && d.reimbursedPaise >= 0 && d.reimbursedPaise <= d.amountPaise
+              && d.paidAt is timestamp
+              && d.notes is string && d.notes.size() <= 500
+              && (d.dueAt == null || d.dueAt is timestamp)
+              && d.createdAt is timestamp;
+          }
           allow read: if isOwner(uid);
-          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
+          allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validRecord();
           allow delete: if isOwner(uid);
 
           match /payments/{paymentId} {
+            function recordDoc() {
+              return /databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/reimbursements/$(recordId);
+            }
+            function validPayment() {
+              let d = request.resource.data;
+              return d.keys().hasOnly(['amountPaise', 'paidAt', 'note', 'createdAt', 'updatedAt'])
+                && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+                && d.paidAt is timestamp
+                && d.note is string && d.note.size() <= 120
+                && d.createdAt is timestamp;
+            }
+            function reimbursedMovesBy(delta) {
+              return getAfter(recordDoc()).data.reimbursedPaise == get(recordDoc()).data.reimbursedPaise + delta;
+            }
+            function restoringRecord() {
+              return !exists(recordDoc()) && existsAfter(recordDoc());
+            }
             allow read: if isOwner(uid);
-            allow create, update: if isOwner(uid) && workplaceActive(uid, wpId);
-            allow delete: if isOwner(uid);
+            allow create: if isOwner(uid) && workplaceActive(uid, wpId) && validPayment()
+              && (restoringRecord() || reimbursedMovesBy(request.resource.data.amountPaise));
+            allow update: if isOwner(uid) && workplaceActive(uid, wpId) && validPayment()
+              && reimbursedMovesBy(request.resource.data.amountPaise - resource.data.amountPaise);
+            allow delete: if isOwner(uid)
+              && (!existsAfter(recordDoc())
+                  || reimbursedMovesBy(-resource.data.amountPaise)
+                  || get(workplacePath(uid, wpId)).data.deleting == true);
           }
         }
       }

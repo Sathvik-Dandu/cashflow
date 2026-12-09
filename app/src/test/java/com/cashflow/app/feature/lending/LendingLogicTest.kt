@@ -27,7 +27,7 @@ class LendingLogicTest {
 
     @Test fun totals() {
         val t = lendingTotals(listOf(lend("a", "Ravi", 1000, 400), lend("b", "Asha", 500, 500), lend("c", "Ravi", 200)))
-        assertEquals(Paise.ofRupees(1700), t.lent)
+        assertEquals(Paise.ofRupees(1700), t.amount)
         assertEquals(Paise.ofRupees(900), t.repaid)
         assertEquals(Paise.ofRupees(800), t.outstanding)
         assertEquals(2, t.open)

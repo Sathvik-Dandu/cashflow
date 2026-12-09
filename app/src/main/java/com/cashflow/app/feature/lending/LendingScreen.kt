@@ -65,13 +65,14 @@ import com.cashflow.app.core.ui.theme.Space
 import com.cashflow.app.feature.ledger.Pill
 
 @Composable
-fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val list by vm.visible.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0 records, 1 people
     var sortOpen by remember { mutableStateOf(false) }
     val c = Cashflow.colors
+    val t = vm.terms
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {
@@ -80,16 +81,16 @@ fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text("Lent money", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                IconButton(onClick = { vm.startAdd() }) { Icon(Icons.Rounded.Add, contentDescription = "Lend money", tint = c.brand) }
+                Text(t.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                IconButton(onClick = { vm.startAdd() }) { Icon(Icons.Rounded.Add, contentDescription = t.add, tint = c.brand) }
             }
 
             when {
                 !data.loaded -> Unit
                 data.error != null -> Text(data.error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(Space.gutter))
-                data.lendings.isEmpty() -> EmptyLending { vm.startAdd() }
+                data.lendings.isEmpty() -> EmptyLending(t) { vm.startAdd() }
                 else -> LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
-                    item(key = "summary") { Summary(data.totals.outstanding, data.totals.lent, data.totals.repaid, data.totals.open) }
+                    item(key = "summary") { Summary(t, data.totals.outstanding, data.totals.amount, data.totals.repaid, data.totals.open) }
                     item(key = "mode") {
                         Segmented(listOf("Records", "People"), mode, { mode = it }, Modifier.padding(top = Space.lg, bottom = Space.sm))
                     }
@@ -120,7 +121,7 @@ fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> 
                                     }
                                 }
                                 StatusFilter.entries.forEach { s ->
-                                    item(key = s.name) { Pill(s.label, filter.status == s, { vm.updateFilter { it.copy(status = s) } }) }
+                                    item(key = s.name) { Pill(t.filterLabel(s), filter.status == s, { vm.updateFilter { it.copy(status = s) } }) }
                                 }
                                 item(key = "sort") {
                                     Box {
@@ -157,7 +158,7 @@ fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> 
                                 Group(Modifier.animateContentSize().animateItem()) {
                                     list.forEachIndexed { i, l ->
                                         if (i > 0) GroupDivider()
-                                        LendingRow(l, onClick = { onOpen(l.id) })
+                                        LendingRow(l, t, onClick = { onOpen(l.id) })
                                     }
                                 }
                             }
@@ -170,7 +171,7 @@ fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> 
                                     GroupRow(
                                         p.name,
                                         subtitle = when {
-                                            p.open == 0 -> "All paid back"
+                                            p.open == 0 -> t.personAllBack
                                             p.records == 1 -> "1 record"
                                             else -> "${p.open} open of ${p.records}"
                                         },
@@ -203,7 +204,7 @@ fun LendingScreen(vm: LendingViewModel, onBack: () -> Unit, onOpen: (String) -> 
 }
 
 @Composable
-private fun Summary(outstanding: Paise, lent: Paise, repaid: Paise, open: Int) {
+private fun Summary(t: OwedTerms, outstanding: Paise, lent: Paise, repaid: Paise, open: Int) {
     val c = Cashflow.colors
     Column(Modifier.padding(top = Space.md)) {
         Text("Still to come back", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
@@ -214,8 +215,8 @@ private fun Summary(outstanding: Paise, lent: Paise, repaid: Paise, open: Int) {
         RepaidBar(if (lent.isZero) 0f else repaid.value.toFloat() / lent.value)
         Spacer(Modifier.height(Space.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-            Figure("Lent", lent, Color.Unspecified)
-            Figure("Paid back", repaid, if (repaid.isZero) Color.Unspecified else c.income)
+            Figure(t.amountLabel, lent, Color.Unspecified)
+            Figure(t.backLabel, repaid, if (repaid.isZero) Color.Unspecified else c.income)
             Spacer(Modifier.weight(1f))
             Text(
                 when (open) { 0 -> "All settled"; 1 -> "1 open"; else -> "$open open" },
@@ -235,15 +236,15 @@ private fun Figure(label: String, amount: Paise, color: Color) {
 }
 
 @Composable
-private fun EmptyLending(onAdd: () -> Unit) {
+private fun EmptyLending(t: OwedTerms, onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(Space.gutter).padding(top = Space.xl)) {
-        Text("Nobody owes you", style = MaterialTheme.typography.headlineSmall)
+        Text(t.emptyTitle, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(Space.xs))
         Text(
-            "When you lend money, note it here. Record repayments as they come in and Cashflow keeps track of what's still owed.",
+            t.emptyBody,
             style = MaterialTheme.typography.bodyLarge, color = Cashflow.colors.textSecondary,
         )
         Spacer(Modifier.height(Space.lg))
-        PrimaryButton("Lend money", onClick = onAdd, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(t.add, onClick = onAdd, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
     }
 }

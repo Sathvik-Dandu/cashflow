@@ -49,9 +49,9 @@ fun LendingStatus.tone() = when (this) {
     LendingStatus.REPAID -> StatusTone.SETTLED
 }
 
-/** One lending in a list: who, what for / when due, and what's still owed. */
+/** One record in a list: who, what for / when due, and what's still owed. */
 @Composable
-fun LendingRow(l: Lending, onClick: () -> Unit, showPerson: Boolean = true) {
+fun LendingRow(l: Lending, terms: OwedTerms, onClick: () -> Unit, showPerson: Boolean = true) {
     val c = Cashflow.colors
     val repaid = l.status == LendingStatus.REPAID
     val due = dueLabel(l)
@@ -67,7 +67,7 @@ fun LendingRow(l: Lending, onClick: () -> Unit, showPerson: Boolean = true) {
         )
         Column(Modifier.weight(1f)) {
             Text(
-                if (showPerson) l.person else l.description.ifBlank { "Lent ${dateLabel(l.lentAtMillis)}" },
+                if (showPerson) l.person else l.description.ifBlank { terms.recordedOn(dateLabel(l.lentAtMillis)) },
                 style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -75,7 +75,7 @@ fun LendingRow(l: Lending, onClick: () -> Unit, showPerson: Boolean = true) {
                 val sub = when {
                     due != null -> due
                     showPerson && l.description.isNotBlank() -> l.description
-                    else -> "Lent ${dateLabel(l.lentAtMillis)}"
+                    else -> terms.recordedOn(dateLabel(l.lentAtMillis))
                 }
                 Text(
                     sub,
@@ -92,14 +92,7 @@ fun LendingRow(l: Lending, onClick: () -> Unit, showPerson: Boolean = true) {
                 style = MaterialTheme.typography.titleMedium,
                 color = if (repaid) c.textSecondary else Color.Unspecified,
             )
-            StatusPill(
-                when (l.status) {
-                    LendingStatus.PENDING -> "Pending"
-                    LendingStatus.PARTIAL -> "Part repaid"
-                    LendingStatus.REPAID -> "Repaid"
-                },
-                l.status.tone(), Modifier.padding(top = 2.dp),
-            )
+            StatusPill(terms.statusShort(l.status), l.status.tone(), Modifier.padding(top = 2.dp))
         }
     }
 }

@@ -40,9 +40,9 @@ import com.cashflow.app.feature.ledger.LedgerViewModel
 import com.cashflow.app.feature.ledger.TransactionSheet
 import com.cashflow.app.feature.lending.LendingDetailScreen
 import com.cashflow.app.feature.lending.LendingScreen
-import com.cashflow.app.feature.lending.LendingSheet
 import com.cashflow.app.feature.lending.LendingViewModel
-import com.cashflow.app.feature.lending.RepaymentSheet
+import com.cashflow.app.feature.lending.OnBehalfViewModel
+import com.cashflow.app.feature.lending.OwedSheets
 import com.cashflow.app.feature.workplace.ManageWorkplacesScreen
 
 /**
@@ -55,6 +55,7 @@ fun MainShell(uid: String) {
     val vm: MainViewModel = hiltViewModel(key = "main-$uid")
     val ledger: LedgerViewModel = hiltViewModel(key = "ledger-$uid")
     val lending: LendingViewModel = hiltViewModel(key = "lending-$uid")
+    val onBehalf: OnBehalfViewModel = hiltViewModel(key = "onbehalf-$uid")
     val nav = rememberNavController()
     val workplaces by vm.workplaces.collectAsStateWithLifecycle()
     val editor by vm.editor.collectAsStateWithLifecycle()
@@ -63,10 +64,6 @@ fun MainShell(uid: String) {
     val categoryEditor by ledger.categoryEditor.collectAsStateWithLifecycle()
     val categoryDelete by ledger.categoryDelete.collectAsStateWithLifecycle()
     val ledgerData by ledger.data.collectAsStateWithLifecycle()
-    val lendingEditor by lending.editor.collectAsStateWithLifecycle()
-    val repaymentEditor by lending.repaymentEditor.collectAsStateWithLifecycle()
-    val lendingData by lending.data.collectAsStateWithLifecycle()
-    val repayments by lending.repayments.collectAsStateWithLifecycle()
     var showSwitcher by rememberSaveable { mutableStateOf(false) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -75,6 +72,7 @@ fun MainShell(uid: String) {
     LaunchedEffect(ready?.selected?.id) {
         ledger.setWorkplace(ready?.selected?.id)
         lending.setWorkplace(ready?.selected?.id)
+        onBehalf.setWorkplace(ready?.selected?.id)
     }
 
     LaunchedEffect(Unit) {
@@ -104,19 +102,24 @@ fun MainShell(uid: String) {
                     vm = vm,
                     ledger = ledger,
                     lending = lending,
+                    onBehalf = onBehalf,
                     onOpenSwitcher = { showSwitcher = true },
                     onOpenAccount = { showAccount = true },
                     onOpenHistory = { nav.navigate("history") { launchSingleTop = true } },
                     onOpenCategories = { nav.navigate("categories") { launchSingleTop = true } },
                     onOpenLending = { nav.navigate("lending") { launchSingleTop = true } },
+                    onOpenOnBehalf = { nav.navigate("onbehalf") { launchSingleTop = true } },
                 )
             }
-            composable("lending") {
-                LendingScreen(vm = lending, onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("lending/$id") { launchSingleTop = true } })
-            }
-            composable("lending/{id}") { entry ->
-                val id = entry.arguments?.getString("id").orEmpty()
-                LendingDetailScreen(vm = lending, id = id, onBack = { nav.popBackStack("lending/{id}", inclusive = true) })
+            // Lent money and paid on behalf share their screens; only the view model differs.
+            listOf("lending" to lending, "onbehalf" to onBehalf).forEach { (route, owed) ->
+                composable(route) {
+                    LendingScreen(vm = owed, onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("$route/$id") { launchSingleTop = true } })
+                }
+                composable("$route/{id}") { entry ->
+                    val id = entry.arguments?.getString("id").orEmpty()
+                    LendingDetailScreen(vm = owed, id = id, onBack = { nav.popBackStack("$route/{id}", inclusive = true) })
+                }
             }
             composable("history") {
                 HistoryScreen(
@@ -190,26 +193,8 @@ fun MainShell(uid: String) {
             onDismiss = ledger::closeCategoryEditor,
         )
     }
-    lendingEditor?.let { e ->
-        LendingSheet(
-            state = e,
-            knownPeople = lendingData.knownPeople,
-            onChange = lending::edit,
-            onSave = lending::save,
-            onDelete = { lendingData.byId[e.id]?.let { lending.delete(it) } },
-            onDismiss = lending::closeEditor,
-        )
-    }
-    repaymentEditor?.let { e ->
-        RepaymentSheet(
-            state = e,
-            person = lendingData.byId[e.lendingId]?.person.orEmpty(),
-            onChange = lending::editRepayment,
-            onSave = lending::saveRepayment,
-            onDelete = { repayments.firstOrNull { it.id == e.id }?.let { lending.deleteRepayment(e.lendingId, it) } },
-            onDismiss = lending::closeRepaymentEditor,
-        )
-    }
+    OwedSheets(lending)
+    OwedSheets(onBehalf)
     categoryDelete?.let { d ->
         DeleteCategoryDialog(state = d, onConfirm = ledger::confirmDeleteCategory, onDismiss = ledger::cancelDeleteCategory)
     }

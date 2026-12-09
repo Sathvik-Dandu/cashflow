@@ -1,21 +1,38 @@
 package com.cashflow.app.data.lending
 
 import com.cashflow.app.core.money.Paise
+import com.cashflow.app.data.workplace.WorkplacePaths
 
 const val MAX_PERSON = 60
 const val MAX_LENDING_DESCRIPTION = 120
 const val MAX_NOTES = 500
 const val MAX_REPAYMENT_NOTE = 120
 
-enum class LendingStatus(val label: String) {
-    PENDING("Pending"),
-    PARTIAL("Partially repaid"),
-    REPAID("Fully repaid"),
+/**
+ * The two kinds of money owed back to you. They behave identically (a record, payments back
+ * against it, a running total) and differ only in where they live and what they're called.
+ */
+enum class OwedKind(
+    val collection: String,
+    val payments: String,
+    /** Field holding when the money went out. */
+    val dateField: String,
+    /** Field holding the running total paid back. */
+    val backField: String,
+) {
+    /** Money lent to someone. */
+    LENDING(WorkplacePaths.LENDINGS, WorkplacePaths.REPAYMENTS, "lentAt", "repaidPaise"),
+
+    /** Money you paid for someone else, to be reimbursed. */
+    ON_BEHALF(WorkplacePaths.REIMBURSEMENTS, WorkplacePaths.PAYMENTS, "paidAt", "reimbursedPaise"),
 }
 
+enum class LendingStatus { PENDING, PARTIAL, REPAID }
+
 /**
- * Money lent to someone. [repaid] is the running total of its repayments, kept on the record
- * itself (updated atomically with every repayment write) so totals never need every repayment.
+ * A lending or a paid-on-behalf record (see [OwedKind]). [repaid] is the running total paid back,
+ * kept on the record itself (updated atomically with every payment write) so totals never need
+ * every payment.
  */
 data class Lending(
     val id: String,
@@ -38,6 +55,7 @@ data class Lending(
         }
 }
 
+/** A payment back against a record: a repayment of a lending, or a reimbursement. */
 data class Repayment(
     val id: String,
     val amount: Paise,

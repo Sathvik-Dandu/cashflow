@@ -12,23 +12,20 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-data class LendingTotals(val lent: Paise, val repaid: Paise, val open: Int) {
-    val outstanding get() = lent - repaid
+/** Totals across records: the original [amount] (lent / paid for), what's come back, and how many are open. */
+data class LendingTotals(val amount: Paise, val repaid: Paise, val open: Int) {
+    val outstanding get() = amount - repaid
 }
 
 fun lendingTotals(list: List<Lending>) = LendingTotals(
-    lent = list.sumOfPaise { it.amount },
+    amount = list.sumOfPaise { it.amount },
     repaid = list.sumOfPaise { it.repaid },
     open = list.count { it.status != LendingStatus.REPAID },
 )
 
-enum class StatusFilter(val label: String) {
-    OPEN("Open"),
-    ALL("All"),
-    PENDING("Pending"),
-    PARTIAL("Partly repaid"),
-    REPAID("Repaid"),
-    ;
+/** Labels come from [OwedTerms.filterLabel], since they differ by kind. */
+enum class StatusFilter {
+    OPEN, ALL, PENDING, PARTIAL, REPAID;
 
     fun matches(s: LendingStatus) = when (this) {
         OPEN -> s != LendingStatus.REPAID

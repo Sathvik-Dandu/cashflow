@@ -20,6 +20,7 @@ import com.cashflow.app.data.lending.MAX_LENDING_DESCRIPTION
 import com.cashflow.app.data.lending.MAX_NOTES
 import com.cashflow.app.data.lending.MAX_PERSON
 import com.cashflow.app.data.lending.MAX_REPAYMENT_NOTE
+import com.cashflow.app.data.lending.OwedKind
 import com.cashflow.app.data.lending.Repayment
 import com.cashflow.app.feature.ledger.amountError
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -87,15 +88,28 @@ data class RepaymentEditorState(
 
 private data class Scope(val uid: String, val wpId: String)
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LendingViewModel @Inject constructor(
+    sessions: SessionRepository, repo: LendingRepository, connectivity: ConnectivityMonitor, messenger: Messenger, appScope: CoroutineScope,
+) : OwedViewModel(OwedKind.LENDING, sessions, repo, connectivity, messenger, appScope)
+
+@HiltViewModel
+class OnBehalfViewModel @Inject constructor(
+    sessions: SessionRepository, repo: LendingRepository, connectivity: ConnectivityMonitor, messenger: Messenger, appScope: CoroutineScope,
+) : OwedViewModel(OwedKind.ON_BEHALF, sessions, repo, connectivity, messenger, appScope)
+
+/** Lent money or paid on behalf (see [OwedKind]) for the selected workplace: list, details and both sheets. */
+@OptIn(ExperimentalCoroutinesApi::class)
+abstract class OwedViewModel(
+    val kind: OwedKind,
     sessions: SessionRepository,
     private val repo: LendingRepository,
     private val connectivity: ConnectivityMonitor,
     private val messenger: Messenger,
     private val appScope: CoroutineScope,
 ) : ViewModel() {
+
+    val terms = kind.terms()
 
     private val workplaceId = MutableStateFlow<String?>(null)
 
@@ -113,7 +127,7 @@ class LendingViewModel @Inject constructor(
 
     val data: StateFlow<LendingData> = scope.flatMapLatest { sc ->
         if (sc == null) flowOf(LendingData())
-        else repo.observeLendings(sc.uid, sc.wpId)
+        else repo.observeLendings(kind, sc.uid, sc.wpId)
             .map { LendingData(loaded = true, lendings = it) }
             .catch { emit(LendingData(loaded = true, error = it.toAppError(connectivity.currentlyOnline()).userMessage())) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LendingData())
@@ -136,7 +150,7 @@ class LendingViewModel @Inject constructor(
     val repayments: StateFlow<List<Repayment>> = combine(scope, openId) { sc, id -> sc to id }
         .flatMapLatest { (sc, id) ->
             if (sc == null || id == null) flowOf(emptyList())
-            else repo.observeRepayments(sc.uid, sc.wpId, id).catch { emit(emptyList()) }
+            else repo.observeRepayments(kind, sc.uid, sc.wpId, id).catch { emit(emptyList()) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // ---- Lending sheet ----
@@ -165,10 +179,10 @@ class LendingViewModel @Inject constructor(
         val sc = scope.value ?: return false
         val person = e.person.trim().replace(Regex("\\s+"), " ")
         val parsed = AmountParser.parse(e.amount)
-        val personError = if (person.isEmpty()) "Who did you lend to?" else null
+        val personError = if (person.isEmpty()) terms.personMissing else null
         val amountErr = when {
             parsed is AmountParser.Result.Invalid -> amountError(parsed.reason)
-            (parsed as AmountParser.Result.Ok).amount < e.repaid -> "${e.repaid.toInr()} is already paid back, so the amount can't be less than that."
+            (parsed as AmountParser.Result.Ok).amount < e.repaid -> "${e.repaid.toInr()} is already ${terms.backLabel.lowercase()}, so the amount can't be less than that."
             else -> null
         }
         if (personError != null || amountErr != null) {
@@ -185,11 +199,11 @@ class LendingViewModel @Inject constructor(
             notes = e.notes.trim().take(MAX_NOTES), dueAtMillis = e.dueAtMillis, createdAtMillis = e.createdAtMillis,
         )
         _editor.value = null
-        background("this lending") { repo.saveLending(sc.uid, sc.wpId, l, e.isNew) }
+        background("this ${terms.recordNoun}") { repo.saveLending(kind, sc.uid, sc.wpId, l, e.isNew) }
         return true
     }
 
-    /** Deletes the lending with its repayments; Undo puts all of it back. */
+    /** Deletes the record with its payments; Undo puts all of it back. */
     fun delete(l: Lending, onDeleted: () -> Unit = {}) {
         val sc = scope.value ?: return
         if (!connectivity.currentlyOnline()) {
@@ -199,11 +213,11 @@ class LendingViewModel @Inject constructor(
         _editor.value = null
         onDeleted()
         appScope.launch {
-            when (val r = repo.deleteLending(sc.uid, sc.wpId, l.id)) {
-                is AppResult.Ok -> messenger.show(UiMessage("Lending to ${l.person} deleted", actionLabel = "Undo") {
-                    background("the restored lending") { repo.restoreLending(sc.uid, sc.wpId, l, r.value) }
+            when (val r = repo.deleteLending(kind, sc.uid, sc.wpId, l.id)) {
+                is AppResult.Ok -> messenger.show(UiMessage(terms.deleted(l.person), actionLabel = "Undo") {
+                    background("the restored ${terms.recordNoun}") { repo.restoreLending(kind, sc.uid, sc.wpId, l, r.value) }
                 })
-                is AppResult.Err -> messenger.error(failure("delete this lending", r.error))
+                is AppResult.Err -> messenger.error(failure("delete this ${terms.recordNoun}", r.error))
             }
         }
     }
@@ -248,7 +262,7 @@ class LendingViewModel @Inject constructor(
         }
         val p = Repayment(e.id, (parsed as AmountParser.Result.Ok).amount, e.paidAtMillis, e.note.trim().take(MAX_REPAYMENT_NOTE), e.createdAtMillis)
         _repaymentEditor.value = null
-        background("this repayment") { repo.saveRepayment(sc.uid, sc.wpId, e.lendingId, p, e.previous) }
+        background("this ${terms.paymentNoun}") { repo.saveRepayment(kind, sc.uid, sc.wpId, e.lendingId, p, e.previous) }
         return true
     }
 
@@ -260,11 +274,11 @@ class LendingViewModel @Inject constructor(
         }
         _repaymentEditor.value = null
         appScope.launch {
-            when (val r = repo.deleteRepayment(sc.uid, sc.wpId, lendingId, p)) {
-                is AppResult.Ok -> messenger.show(UiMessage("Repayment deleted", actionLabel = "Undo") {
-                    background("the restored repayment") { repo.saveRepayment(sc.uid, sc.wpId, lendingId, p.copy(pending = false), previous = null) }
+            when (val r = repo.deleteRepayment(kind, sc.uid, sc.wpId, lendingId, p)) {
+                is AppResult.Ok -> messenger.show(UiMessage("${terms.payment} deleted", actionLabel = "Undo") {
+                    background("the restored ${terms.paymentNoun}") { repo.saveRepayment(kind, sc.uid, sc.wpId, lendingId, p.copy(pending = false), previous = null) }
                 })
-                is AppResult.Err -> messenger.error(failure("delete this repayment", r.error))
+                is AppResult.Err -> messenger.error(failure("delete this ${terms.paymentNoun}", r.error))
             }
         }
     }

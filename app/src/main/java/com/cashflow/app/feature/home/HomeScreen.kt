@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.cashflow.app.feature.dashboard.BalanceBreakdownSheet
 import com.cashflow.app.feature.lending.LendingViewModel
+import com.cashflow.app.feature.lending.OnBehalfViewModel
 import com.cashflow.app.feature.dashboard.BalanceEngine
 import com.cashflow.app.feature.dashboard.BalanceInputs
 import com.cashflow.app.feature.dashboard.MonthCard
@@ -101,11 +102,13 @@ fun HomeScreen(
     vm: MainViewModel,
     ledger: LedgerViewModel,
     lending: LendingViewModel,
+    onBehalf: OnBehalfViewModel,
     onOpenSwitcher: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenLending: () -> Unit,
+    onOpenOnBehalf: () -> Unit,
 ) {
     val state by vm.workplaces.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
@@ -121,7 +124,7 @@ fun HomeScreen(
                 is WorkplacesState.Ready -> {
                     val selected = s.selected
                     if (selected == null) NoWorkplaces(name = name, onCreate = vm::startCreate, onOpenAccount = onOpenAccount)
-                    else WorkplaceHome(selected, name, ledger, lending, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories, onOpenLending)
+                    else WorkplaceHome(selected, name, ledger, lending, onBehalf, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories, onOpenLending, onOpenOnBehalf)
                 }
             }
         }
@@ -182,24 +185,28 @@ private fun WorkplaceHome(
     name: String,
     ledger: LedgerViewModel,
     lending: LendingViewModel,
+    onBehalf: OnBehalfViewModel,
     onOpenSwitcher: () -> Unit,
     onOpenAccount: () -> Unit,
     onEdit: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenLending: () -> Unit,
+    onOpenOnBehalf: () -> Unit,
 ) {
     val c = Cashflow.colors
     val data by ledger.data.collectAsStateWithLifecycle()
     val lendingData by lending.data.collectAsStateWithLifecycle()
+    val onBehalfData by onBehalf.data.collectAsStateWithLifecycle()
     val totals = data.totals
     val lent = lendingData.totals
-    // Paid-on-behalf totals join these inputs in Phase 7.
-    val sheet = remember(wp.openingBalance, totals, lent) {
+    val paidFor = onBehalfData.totals
+    val sheet = remember(wp.openingBalance, totals, lent, paidFor) {
         BalanceEngine.compute(
             BalanceInputs(
                 opening = wp.openingBalance, income = totals.income, expenses = totals.expenses,
-                lent = lent.lent, lendingRepaid = lent.repaid,
+                lent = lent.amount, lendingRepaid = lent.repaid,
+                paidOnBehalf = paidFor.amount, reimbursed = paidFor.repaid,
             ),
         )
     }
@@ -280,7 +287,7 @@ private fun WorkplaceHome(
                     StatTile(
                         "Paid on behalf", sheet.outstandingReimbursements, Modifier.weight(1f),
                         note = if (sheet.outstandingReimbursements.isZero) "Nothing pending" else "Still to be paid back",
-                        onClick = null,
+                        onClick = onOpenOnBehalf,
                     )
                 }
                 Spacer(Modifier.height(Space.lg))

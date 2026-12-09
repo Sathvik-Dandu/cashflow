@@ -119,8 +119,11 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Phase 6 Firestore rules published and verified on device
 
 ### Phase 7 — Paid on Behalf / Reimbursements
-- [ ] Same screens/components as Lending (shared generic components, only terminology + data differ)
-- [ ] Partial/full reimbursements, statuses, person-wise outstanding
+- [x] Same screens/components as Lending (shared generic components, only terminology + data differ)
+- [x] Partial/full reimbursements, statuses, person-wise outstanding
+- [x] Reimbursed total updated atomically with each reimbursement; rules reject any mismatch
+- [x] Feeds the dashboard: Paid on behalf tile and Available balance (₹3,000 paid, ₹1,000 back → −₹2,000)
+- [x] Phase 7 Firestore rules published and verified on device
 
 ### Phase 8 — Transfer to Expense
 - [ ] Dialog: original / reimbursed / outstanding, description, category, date, exact amount, final confirm

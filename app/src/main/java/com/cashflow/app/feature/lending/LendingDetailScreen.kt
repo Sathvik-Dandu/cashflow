@@ -60,11 +60,12 @@ import com.cashflow.app.feature.ledger.SyncingMark
 import com.cashflow.app.feature.ledger.whenLabel
 
 @Composable
-fun LendingDetailScreen(vm: LendingViewModel, id: String, onBack: () -> Unit) {
+fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val repayments by vm.repayments.collectAsStateWithLifecycle()
     val lending = data.byId[id]
     val c = Cashflow.colors
+    val t = vm.terms
 
     LaunchedEffect(id) { vm.open(id) }
     // Deleted (here or on another phone): nothing left to show.
@@ -78,38 +79,38 @@ fun LendingDetailScreen(vm: LendingViewModel, id: String, onBack: () -> Unit) {
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 Spacer(Modifier.weight(1f))
-                if (lending != null) IconButton(onClick = { vm.startEdit(lending) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit lending") }
+                if (lending != null) IconButton(onClick = { vm.startEdit(lending) }) { Icon(Icons.Rounded.Edit, contentDescription = t.editTitle) }
             }
             if (lending == null) return@Column
             LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
-                item(key = "head") { Header(lending) }
+                item(key = "head") { Header(lending, t) }
                 if (lending.status != LendingStatus.REPAID) {
                     item(key = "action") {
                         PrimaryButton(
-                            "Record repayment", onClick = { vm.startRepayment(lending) }, icon = Icons.Rounded.Add,
+                            "Record ${t.paymentNoun}", onClick = { vm.startRepayment(lending) }, icon = Icons.Rounded.Add,
                             modifier = Modifier.fillMaxWidth().padding(top = Space.lg).animateItem(),
                         )
                     }
                 }
-                item(key = "info") { Info(lending) }
+                item(key = "info") { Info(lending, t) }
                 item(key = "repayments-head") {
                     Column(Modifier.animateItem()) {
                         Spacer(Modifier.height(Space.lg))
-                        GroupHeading(if (repayments.isEmpty()) "Repayments" else "Repayments (${repayments.size})")
+                        GroupHeading(if (repayments.isEmpty()) "${t.payment}s" else "${t.payment}s (${repayments.size})")
                     }
                 }
                 item(key = "repayments") {
                     Group(Modifier.animateContentSize().animateItem()) {
                         if (repayments.isEmpty()) {
                             Text(
-                                "Nothing paid back yet.",
+                                t.nothingBackYet,
                                 style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
                                 modifier = Modifier.padding(Space.md),
                             )
                         }
                         repayments.forEachIndexed { i, p ->
                             if (i > 0) GroupDivider()
-                            RepaymentRow(p, onClick = { vm.startEditRepayment(lending, p) })
+                            RepaymentRow(p, t, onClick = { vm.startEditRepayment(lending, p) })
                         }
                     }
                 }
@@ -119,7 +120,7 @@ fun LendingDetailScreen(vm: LendingViewModel, id: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Header(l: Lending) {
+private fun Header(l: Lending, t: OwedTerms) {
     val c = Cashflow.colors
     val repaid = l.status == LendingStatus.REPAID
     Column(Modifier.padding(top = Space.xs)) {
@@ -140,31 +141,31 @@ private fun Header(l: Lending) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(
-                if (repaid) "Paid back in full" else "Still to come back",
+                if (repaid) t.backInFull else "Still to come back",
                 style = MaterialTheme.typography.bodyLarge, color = c.textSecondary,
             )
-            StatusPill(l.status.label, l.status.tone())
+            StatusPill(t.statusLabel(l.status), l.status.tone())
         }
         Spacer(Modifier.height(Space.md))
         RepaidBar(if (l.amount.isZero) 0f else l.repaid.value.toFloat() / l.amount.value)
         Spacer(Modifier.height(Space.xs))
         Row {
-            Text("Paid back ", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            Text("${t.backLabel} ", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             AmountText(l.repaid, style = MaterialTheme.typography.bodySmall, color = if (l.repaid.isZero) c.textSecondary else c.income)
             Spacer(Modifier.weight(1f))
-            Text("Lent ", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            Text("${t.amountLabel} ", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             AmountText(l.amount, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun Info(l: Lending) {
+private fun Info(l: Lending, t: OwedTerms) {
     val c = Cashflow.colors
     Column {
         Spacer(Modifier.height(Space.lg))
         Group {
-            GroupRow("Lent on") { Text(whenLabel(l.lentAtMillis), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+            GroupRow(t.dateLabel) { Text(whenLabel(l.lentAtMillis), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
             GroupDivider()
             GroupRow("Due back") {
                 val due = dueLabel(l)
@@ -190,7 +191,7 @@ private fun Info(l: Lending) {
 }
 
 @Composable
-private fun RepaymentRow(p: Repayment, onClick: () -> Unit) {
+private fun RepaymentRow(p: Repayment, t: OwedTerms, onClick: () -> Unit) {
     val c = Cashflow.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.md, vertical = 12.dp),
@@ -201,7 +202,7 @@ private fun RepaymentRow(p: Repayment, onClick: () -> Unit) {
             Icon(Icons.AutoMirrored.Rounded.CallReceived, contentDescription = null, tint = c.income, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(p.note.ifBlank { "Repayment" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.note.ifBlank { t.payment }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (p.pending) SyncingMark()
                 Text(whenLabel(p.paidAtMillis), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)

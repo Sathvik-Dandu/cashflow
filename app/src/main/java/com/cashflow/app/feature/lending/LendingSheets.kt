@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cashflow.app.core.money.AmountParser
 import com.cashflow.app.core.money.toInr
 import com.cashflow.app.core.ui.components.BannerTone
@@ -59,9 +60,41 @@ import com.cashflow.app.feature.main.CashflowSheet
 import com.cashflow.app.feature.main.SheetTitle
 import java.time.ZoneId
 
+/** The record and payment sheets for one kind, shown over whatever screen is open. */
+@Composable
+fun OwedSheets(vm: OwedViewModel) {
+    val editor by vm.editor.collectAsStateWithLifecycle()
+    val paymentEditor by vm.repaymentEditor.collectAsStateWithLifecycle()
+    val data by vm.data.collectAsStateWithLifecycle()
+    val payments by vm.repayments.collectAsStateWithLifecycle()
+    editor?.let { e ->
+        LendingSheet(
+            state = e,
+            terms = vm.terms,
+            knownPeople = data.knownPeople,
+            onChange = vm::edit,
+            onSave = vm::save,
+            onDelete = { data.byId[e.id]?.let { vm.delete(it) } },
+            onDismiss = vm::closeEditor,
+        )
+    }
+    paymentEditor?.let { e ->
+        RepaymentSheet(
+            state = e,
+            terms = vm.terms,
+            person = data.byId[e.lendingId]?.person.orEmpty(),
+            onChange = vm::editRepayment,
+            onSave = vm::saveRepayment,
+            onDelete = { payments.firstOrNull { it.id == e.id }?.let { vm.deleteRepayment(e.lendingId, it) } },
+            onDismiss = vm::closeRepaymentEditor,
+        )
+    }
+}
+
 @Composable
 fun LendingSheet(
     state: LendingEditorState,
+    terms: OwedTerms,
     knownPeople: List<String>,
     onChange: ((LendingEditorState) -> LendingEditorState) -> Unit,
     onSave: () -> Boolean,
@@ -81,18 +114,18 @@ fun LendingSheet(
     }
 
     CashflowSheet(onDismiss) {
-        SheetTitle(if (state.isNew) "Lend money" else "Edit lending")
+        SheetTitle(if (state.isNew) terms.add else terms.editTitle)
 
         CashflowTextField(
             value = state.person,
             onValueChange = { v -> onChange { it.copy(person = v.take(MAX_PERSON), personError = null) } },
-            label = "To whom",
+            label = terms.personLabel,
             error = state.personError,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }),
             modifier = Modifier.fillMaxWidth().focusRequester(personFocus),
         )
-        // People you've lent to before, narrowed as you type. One tap fills the name.
+        // People already in this list, narrowed as you type. One tap fills the name.
         val typed = personKey(state.person)
         val suggestions = knownPeople.filter { val k = personKey(it); k != typed && (typed.isEmpty() || k.contains(typed)) }.take(8)
         AnimatedVisibility(suggestions.isNotEmpty()) {
@@ -162,7 +195,7 @@ fun LendingSheet(
             MessageBanner(it, BannerTone.ERROR)
         }
         Spacer(Modifier.height(Space.lg))
-        PrimaryButton(if (state.isNew) "Save lending" else "Save changes", onClick = { save() }, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(if (state.isNew) terms.saveNew else "Save changes", onClick = { save() }, modifier = Modifier.fillMaxWidth())
         if (!state.isNew) DeleteTextButton(onDelete)
     }
 
@@ -190,6 +223,7 @@ fun LendingSheet(
 @Composable
 fun RepaymentSheet(
     state: RepaymentEditorState,
+    terms: OwedTerms,
     person: String,
     onChange: ((RepaymentEditorState) -> RepaymentEditorState) -> Unit,
     onSave: () -> Boolean,
@@ -206,7 +240,7 @@ fun RepaymentSheet(
     LaunchedEffect(state.id) { if (state.isNew) amountFocus.requestFocus() }
 
     CashflowSheet(onDismiss) {
-        SheetTitle(if (state.isNew) "Repayment from $person" else "Edit repayment")
+        SheetTitle(if (state.isNew) terms.paymentFrom(person) else "Edit ${terms.paymentNoun}")
         Text(
             if (state.isNew) "${state.max.toInr()} still owed" else "Up to ${state.max.toInr()}",
             style = MaterialTheme.typography.bodyMedium,
@@ -256,7 +290,7 @@ fun RepaymentSheet(
             MessageBanner(it, BannerTone.ERROR)
         }
         Spacer(Modifier.height(Space.lg))
-        PrimaryButton(if (state.isNew) "Save repayment" else "Save changes", onClick = { save() }, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(if (state.isNew) "Save ${terms.paymentNoun}" else "Save changes", onClick = { save() }, modifier = Modifier.fillMaxWidth())
         if (!state.isNew) DeleteTextButton(onDelete)
     }
 
