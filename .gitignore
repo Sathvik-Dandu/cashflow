@@ -13,3 +13,10 @@
 /app/google-services.json
 *.keystore
 *.jks
+# Release signing secrets
+/keystore.properties
+# Rules tests
+/firestore-tests/node_modules/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

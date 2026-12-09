@@ -130,7 +130,9 @@ class LendingRepository @Inject constructor(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
-        if (restoreExpense) batch.set(transactions(uid, wpId).document(l.linkedExpenseId!!), deleted.expense!!)
+        if (restoreExpense) {
+            batch.set(transactions(uid, wpId).document(l.linkedExpenseId!!), deleted.expense!! + ("updatedAt" to FieldValue.serverTimestamp()))
+        }
         pays.forEach { p -> batch.set(ref.collection(k.payments).document(p.id), repaymentData(p, isNew = true)) }
         batch.commit().await()
         Unit

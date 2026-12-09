@@ -23,6 +23,17 @@ service cloud.firestore {
       return exists(workplacePath(uid, wpId)) && get(workplacePath(uid, wpId)).data.deleting != true;
     }
 
+    // Every write inside a workplace stamps updatedAt with the server's clock (serverTimestamp()),
+    // so a client can't backdate or forge when something last changed.
+    function stamped(d) {
+      return d.updatedAt == request.time;
+    }
+
+    // The largest amount the app accepts: ₹999,999,999,999 in paise.
+    function amountOk(v) {
+      return v is int && v > 0 && v <= 99999999999900;
+    }
+
     match /users/{uid} {
       // Profile document.
       allow read: if isOwner(uid);
@@ -32,7 +43,9 @@ service cloud.firestore {
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 80
         && request.resource.data.email is string
-        && (!('selectedWorkplaceId' in request.resource.data) || request.resource.data.selectedWorkplaceId is string)
+        && request.resource.data.email.size() <= 254
+        && (!('selectedWorkplaceId' in request.resource.data)
+            || (request.resource.data.selectedWorkplaceId is string && request.resource.data.selectedWorkplaceId.size() <= 128))
         && (!('workplacesInitialized' in request.resource.data) || request.resource.data.workplacesInitialized is bool);
       // The profile is never deleted from the app (logout keeps cloud data).
       allow delete: if false;
@@ -43,7 +56,10 @@ service cloud.firestore {
           return d.keys().hasOnly(['name', 'openingBalancePaise', 'createdAt', 'updatedAt', 'deleting'])
             && d.name is string && d.name.size() > 0 && d.name.size() <= 40
             && d.openingBalancePaise is int
-            && d.deleting is bool;
+            && d.openingBalancePaise >= -99999999999900 && d.openingBalancePaise <= 99999999999900
+            && d.deleting is bool
+            && d.createdAt is timestamp
+            && stamped(d);
         }
 
         allow read: if isOwner(uid);
@@ -70,12 +86,13 @@ service cloud.firestore {
             let d = request.resource.data;
             return d.keys().hasOnly(['type', 'amountPaise', 'description', 'categoryId', 'occurredAt', 'source', 'linkedRecordId', 'createdAt', 'updatedAt'])
               && d.type in ['income', 'expense']
-              && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+              && amountOk(d.amountPaise)
               && d.description is string && d.description.size() <= 120
               && d.occurredAt is timestamp
               && ((d.source == 'manual' && d.get('linkedRecordId', null) == null)
                   || (d.source == 'transfer' && transferMatchesRecord()))
               && d.createdAt is timestamp
+              && stamped(d)
               && (d.categoryId == null
                   || (d.categoryId is string
                       && exists(/databases/$(database)/documents/users/$(uid)/workplaces/$(wpId)/categories/$(d.categoryId))));
@@ -99,7 +116,9 @@ service cloud.firestore {
             let d = request.resource.data;
             return d.keys().hasOnly(['name', 'type', 'createdAt', 'updatedAt'])
               && d.name is string && d.name.size() > 0 && d.name.size() <= 30
-              && d.type in ['income', 'expense'];
+              && d.type in ['income', 'expense']
+              && d.createdAt is timestamp
+              && stamped(d);
           }
           allow read: if isOwner(uid);
           allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validCategory();
@@ -113,12 +132,13 @@ service cloud.firestore {
             return d.keys().hasOnly(['person', 'description', 'amountPaise', 'repaidPaise', 'lentAt', 'notes', 'dueAt', 'createdAt', 'updatedAt'])
               && d.person is string && d.person.size() > 0 && d.person.size() <= 60
               && d.description is string && d.description.size() <= 120
-              && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+              && amountOk(d.amountPaise)
               && d.repaidPaise is int && d.repaidPaise >= 0 && d.repaidPaise <= d.amountPaise
               && d.lentAt is timestamp
               && d.notes is string && d.notes.size() <= 500
               && (d.dueAt == null || d.dueAt is timestamp)
-              && d.createdAt is timestamp;
+              && d.createdAt is timestamp
+              && stamped(d);
           }
           allow read: if isOwner(uid);
           allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validLending();
@@ -133,10 +153,11 @@ service cloud.firestore {
             function validRepayment() {
               let d = request.resource.data;
               return d.keys().hasOnly(['amountPaise', 'paidAt', 'note', 'createdAt', 'updatedAt'])
-                && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+                && amountOk(d.amountPaise)
                 && d.paidAt is timestamp
                 && d.note is string && d.note.size() <= 120
-                && d.createdAt is timestamp;
+                && d.createdAt is timestamp
+                && stamped(d);
             }
             function repaidMovesBy(delta) {
               return getAfter(lendingDoc()).data.repaidPaise == get(lendingDoc()).data.repaidPaise + delta;
@@ -184,7 +205,7 @@ service cloud.firestore {
             return d.keys().hasOnly(['person', 'description', 'amountPaise', 'reimbursedPaise', 'convertedPaise', 'linkedExpenseId', 'paidAt', 'notes', 'dueAt', 'createdAt', 'updatedAt'])
               && d.person is string && d.person.size() > 0 && d.person.size() <= 60
               && d.description is string && d.description.size() <= 120
-              && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+              && amountOk(d.amountPaise)
               && d.reimbursedPaise is int && d.reimbursedPaise >= 0
               && d.get('convertedPaise', 0) is int && d.get('convertedPaise', 0) >= 0
               && d.reimbursedPaise + d.get('convertedPaise', 0) <= d.amountPaise
@@ -192,7 +213,8 @@ service cloud.firestore {
               && d.paidAt is timestamp
               && d.notes is string && d.notes.size() <= 500
               && (d.dueAt == null || d.dueAt is timestamp)
-              && d.createdAt is timestamp;
+              && d.createdAt is timestamp
+              && stamped(d);
           }
           allow read: if isOwner(uid);
           allow create, update: if isOwner(uid) && workplaceActive(uid, wpId) && validRecord();
@@ -205,10 +227,11 @@ service cloud.firestore {
             function validPayment() {
               let d = request.resource.data;
               return d.keys().hasOnly(['amountPaise', 'paidAt', 'note', 'createdAt', 'updatedAt'])
-                && d.amountPaise is int && d.amountPaise > 0 && d.amountPaise <= 99999999999900
+                && amountOk(d.amountPaise)
                 && d.paidAt is timestamp
                 && d.note is string && d.note.size() <= 120
-                && d.createdAt is timestamp;
+                && d.createdAt is timestamp
+                && stamped(d);
             }
             function reimbursedMovesBy(delta) {
               return getAfter(recordDoc()).data.reimbursedPaise == get(recordDoc()).data.reimbursedPaise + delta;

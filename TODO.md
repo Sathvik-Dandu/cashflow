@@ -140,9 +140,20 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Loading placeholders instead of blank screens or a ₹0 balance; read errors show a card with Try again
 
 ### Phase 10 — Hardening & release build
-- [ ] Final security rules with field validation + rules tests
-- [ ] Edge-case QA pass, performance, ProGuard/R8 release APK
-- [ ] README: setup, Firebase rules deploy, install steps
+- [x] Final security rules with field validation (server-stamped updatedAt, amount bounds, lengths) + 23 emulator rules tests (`firestore-tests/`)
+- [x] R8-minified release APK verified on device; release signing reads git-ignored keystore.properties
+- [x] README: setup, Firebase rules deploy, rules tests, release signing, install steps
+- [ ] Publish the hardened rules
+- [ ] Create the release keystore (you) and add its SHA-1 to Firebase
+
+### Phase 11 — Redesign round (from the Dribbble references)
+- [ ] Bottom navigation bar
+- [ ] Expense report (by category, over time) and monthly report
+- [ ] Amount fields accept + and − (e.g. 1200+350-50)
+- [ ] Dark theme
+- [ ] Choice of colour gradient themes (you pick from a sheet of combos)
+- [ ] Opening balance fixed after a workplace is created
+- [ ] Quick, smooth workplace switching
 
 ---
 
