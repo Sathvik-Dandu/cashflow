@@ -61,6 +61,8 @@ data class EditorState(
     val amountError: String? = null,
     val saving: Boolean = false,
     val error: String? = null,
+    /** Shown read-only when editing; fixed at creation. */
+    val openingBalance: Paise = Paise.ZERO,
 )
 
 sealed interface ContentsStatus {
@@ -89,7 +91,12 @@ class MainViewModel @Inject constructor(
     profiles: UserProfileRepository,
     private val repo: WorkplaceRepository,
     private val connectivity: ConnectivityMonitor,
+    private val themes: com.cashflow.app.core.ui.theme.ThemeRepository,
 ) : ViewModel() {
+
+    val theme = themes.settings
+    fun setThemeMode(mode: com.cashflow.app.core.ui.theme.ThemeMode) = themes.setMode(mode)
+    fun setGradient(gradient: com.cashflow.app.core.ui.theme.AppGradient) = themes.setGradient(gradient)
 
     val session: StateFlow<Session> = sessions.session
 
@@ -188,7 +195,8 @@ class MainViewModel @Inject constructor(
             id = workplace.id,
             isNew = false,
             name = workplace.name,
-            amount = if (workplace.openingBalance == Paise.ZERO) "" else AmountParser.toEditableText(workplace.openingBalance),
+            amount = "",
+            openingBalance = workplace.openingBalance,
         )
     }
 
@@ -204,7 +212,7 @@ class MainViewModel @Inject constructor(
         if (e.saving) return
         val uid = uid ?: return
         val nameError = Validators.workplaceName(e.name)
-        val amount = if (e.amount.isBlank()) AmountParser.Result.Ok(Paise.ZERO) else AmountParser.parse(e.amount, allowZero = true)
+        val amount = if (e.amount.isBlank() || !e.isNew) AmountParser.Result.Ok(Paise.ZERO) else AmountParser.parse(e.amount, allowZero = true)
         val amountError = (amount as? AmountParser.Result.Invalid)?.let { openingBalanceError(it.reason) }
         val duplicate = (workplaces.value as? WorkplacesState.Ready)?.workplaces
             ?.any { it.id != e.id && it.name.trim().equals(e.name.trim(), ignoreCase = true) } == true
@@ -215,7 +223,7 @@ class MainViewModel @Inject constructor(
         val opening = (amount as AmountParser.Result.Ok).amount
         _editor.value = e.copy(saving = true, error = null)
         viewModelScope.launch {
-            val result = if (e.isNew) repo.create(uid, e.name.trim(), opening, e.id) else repo.update(uid, e.id, e.name.trim(), opening)
+            val result = if (e.isNew) repo.create(uid, e.name.trim(), opening, e.id) else repo.rename(uid, e.id, e.name.trim())
             when (result) {
                 is AppResult.Ok -> {
                     if (e.isNew) repo.select(uid, e.id)

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
+import com.cashflow.app.core.money.AmountParser
 import com.cashflow.app.core.money.Inr
 import com.cashflow.app.core.ui.theme.Cashflow
 import com.cashflow.app.core.ui.theme.Radius
@@ -31,6 +32,7 @@ fun CashflowTextField(
     trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     enabled: Boolean = true,
+    hint: String? = null,
 ) {
     val c = Cashflow.colors
     OutlinedTextField(
@@ -39,7 +41,7 @@ fun CashflowTextField(
         label = { Text(label) },
         modifier = modifier,
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = (error ?: hint)?.let { { Text(it) } },
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
@@ -60,7 +62,10 @@ fun CashflowTextField(
     )
 }
 
-/** Amount entry with a ₹ prefix and a decimal keypad. Parse with AmountParser. */
+/**
+ * Amount entry with a ₹ prefix and a decimal keypad. Accepts sums like 1200+350-50 and shows
+ * the result under the field while typing. Parse with AmountParser.
+ */
 @Composable
 fun AmountField(
     value: String,
@@ -71,11 +76,23 @@ fun AmountField(
 ) {
     CashflowTextField(
         value = value,
-        onValueChange = { new -> if (new.all { it.isDigit() || it == '.' || it == ',' }) onValueChange(new) },
+        onValueChange = { new ->
+            if (new.all { it.isDigit() || it == '.' || it == ',' || it == '+' || it == '-' || it == '−' || it == ' ' }) onValueChange(new)
+        },
         label = label,
         modifier = modifier,
         error = error,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+        hint = sumPreview(value),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
         prefix = { Text(Inr.SYMBOL + " ") },
     )
+}
+
+/** "= ₹1,500" under a sum, so the result is visible before saving. Null for a plain number. */
+private fun sumPreview(value: String): String? {
+    if (!AmountParser.isExpression(value)) return null
+    return when (val r = AmountParser.parse(value, allowZero = true)) {
+        is AmountParser.Result.Ok -> "= " + Inr.format(r.amount)
+        is AmountParser.Result.Invalid -> null
+    }
 }

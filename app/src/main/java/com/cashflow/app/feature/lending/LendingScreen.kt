@@ -1,5 +1,6 @@
 package com.cashflow.app.feature.lending
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -69,7 +70,7 @@ import com.cashflow.app.core.ui.theme.Space
 import com.cashflow.app.feature.ledger.Pill
 
 @Composable
-fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun LendingScreen(vm: OwedViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, header: @Composable () -> Unit = {}) {
     val data by vm.data.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val list by vm.visible.collectAsStateWithLifecycle()
@@ -84,11 +85,13 @@ fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
                 Modifier.fillMaxWidth().padding(start = Space.gutter - 12.dp, end = Space.gutter - 12.dp, top = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                else Spacer(Modifier.width(8.dp))
                 Text(t.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 IconButton(onClick = { vm.startAdd() }) { Icon(Icons.Rounded.Add, contentDescription = t.add, tint = c.brand) }
             }
 
+            header()
             val refreshing by vm.refreshing.collectAsStateWithLifecycle()
             RefreshBox(refreshing, { vm.refresh() }, Modifier.fillMaxSize()) {
             when {

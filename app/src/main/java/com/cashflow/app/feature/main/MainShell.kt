@@ -1,6 +1,16 @@
 package com.cashflow.app.feature.main
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.navigationBars
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.cashflow.app.data.ledger.TxType
+import com.cashflow.app.feature.lending.Segmented
+import com.cashflow.app.feature.reports.ReportsScreen
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -38,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.cashflow.app.core.ui.theme.Cashflow
 import com.cashflow.app.core.ui.theme.Palette
 import com.cashflow.app.core.ui.theme.Radius
 import com.cashflow.app.feature.home.HomeScreen
@@ -76,6 +87,16 @@ fun MainShell(uid: String) {
     val online by vm.online.collectAsStateWithLifecycle()
     var showSwitcher by rememberSaveable { mutableStateOf(false) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
+    var peopleTab by rememberSaveable { mutableStateOf(0) } // 0 lent money, 1 paid on behalf
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentTab = Tab.entries.firstOrNull { it.route == backStack?.destination?.route }
+    val openTab: (Tab) -> Unit = { tab ->
+        nav.navigate(tab.route) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     val ready = workplaces as? WorkplacesState.Ready
@@ -110,14 +131,18 @@ fun MainShell(uid: String) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         ConnectionBanner(online)
-    Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
+    Box(
+        Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)
+            .then(if (currentTab != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+    ) {
         NavHost(
             nav,
             startDestination = "home",
-            enterTransition = { slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(260)) },
-            exitTransition = { fadeOut(tween(180)) },
+            // Tabs cross-fade; screens opened from a tab slide in from the side.
+            enterTransition = { if (isTabSwitch()) fadeIn(tween(200)) else slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(260)) },
+            exitTransition = { fadeOut(tween(160)) },
             popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(200)) },
+            popExitTransition = { if (isTabSwitch()) fadeOut(tween(160)) else slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(200)) },
         ) {
             composable("home") {
                 HomeScreen(
@@ -127,17 +152,27 @@ fun MainShell(uid: String) {
                     onBehalf = onBehalf,
                     onOpenSwitcher = { showSwitcher = true },
                     onOpenAccount = { showAccount = true },
-                    onOpenHistory = { nav.navigate("history") { launchSingleTop = true } },
+                    onOpenHistory = { openTab(Tab.HISTORY) },
                     onOpenCategories = { nav.navigate("categories") { launchSingleTop = true } },
-                    onOpenLending = { nav.navigate("lending") { launchSingleTop = true } },
-                    onOpenOnBehalf = { nav.navigate("onbehalf") { launchSingleTop = true } },
+                    onOpenLending = { peopleTab = 0; openTab(Tab.PEOPLE) },
+                    onOpenOnBehalf = { peopleTab = 1; openTab(Tab.PEOPLE) },
                 )
             }
-            // Lent money and paid on behalf share their screens; only the view model differs.
+            // Lent money and paid on behalf share one tab and one screen; only the view model differs.
+            composable("people") {
+                val (route, owed) = if (peopleTab == 0) "lending" to lending else "onbehalf" to onBehalf
+                LendingScreen(
+                    vm = owed, onBack = null,
+                    onOpen = { id -> nav.navigate("$route/$id") { launchSingleTop = true } },
+                    header = {
+                        Segmented(
+                            listOf("Lent money", "Paid on behalf"), peopleTab, { peopleTab = it },
+                            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                        )
+                    },
+                )
+            }
             listOf("lending" to lending, "onbehalf" to onBehalf).forEach { (route, owed) ->
-                composable(route) {
-                    LendingScreen(vm = owed, onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("$route/$id") { launchSingleTop = true } })
-                }
                 composable("$route/{id}") { entry ->
                     val id = entry.arguments?.getString("id").orEmpty()
                     LendingDetailScreen(
@@ -150,24 +185,41 @@ fun MainShell(uid: String) {
             composable("history") {
                 HistoryScreen(
                     vm = ledger,
-                    onBack = { nav.popBackStack() },
+                    onBack = null,
                     onManageCategories = { nav.navigate("categories") { launchSingleTop = true } },
+                )
+            }
+            composable("reports") {
+                ReportsScreen(
+                    vm = ledger,
+                    workplaceName = ready?.selected?.name.orEmpty(),
+                    onOpenHistory = { f -> ledger.updateFilter { f }; openTab(Tab.HISTORY) },
                 )
             }
             composable("categories") { CategoriesScreen(vm = ledger, onBack = { nav.popBackStack() }) }
             composable("workplaces") { ManageWorkplacesScreen(vm = vm, onBack = { nav.popBackStack() }) }
         }
 
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) { data ->
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).then(if (currentTab == null) Modifier.navigationBarsPadding() else Modifier).padding(12.dp),
+        ) { data ->
             Snackbar(
                 data,
                 shape = Radius.Input,
-                containerColor = Palette.Ink,
-                contentColor = Palette.Paper,
-                actionColor = Palette.Haldi,
+                containerColor = Cashflow.colors.inverse,
+                contentColor = Cashflow.colors.onInverse,
+                actionColor = if (Cashflow.colors.isDark) Palette.KhataDeep else Palette.Haldi,
             )
         }
     }
+        AnimatedVisibility(
+            visible = currentTab != null && ready?.selected != null,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        ) {
+            BottomBar(current = currentTab, onTab = openTab, onAdd = { ledger.startAdd(TxType.EXPENSE) })
+        }
     }
 
     if (showSwitcher && ready != null) {
@@ -233,3 +285,7 @@ fun MainShell(uid: String) {
     }
 }
 
+private val tabRoutes = Tab.entries.map { it.route }.toSet()
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch() =
+    initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes

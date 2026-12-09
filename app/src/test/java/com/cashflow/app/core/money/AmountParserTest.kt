@@ -39,4 +39,20 @@ class AmountParserTest {
         assertEquals("1500", AmountParser.toEditableText(Paise(1_500_00)))
         assertEquals("0.05", AmountParser.toEditableText(Paise(5)))
     }
+
+    @Test fun `sums add and subtract exactly`() {
+        assertEquals(1_500_00L, ok("1200+350-50"))
+        assertEquals(380_00L, ok("500 − 120"))
+        assertEquals(30L, ok("0.10+0.20"))
+        assertEquals(1_000_50L, ok("₹ 1,000 + 0.50"))
+    }
+
+    @Test fun `bad sums are refused`() {
+        assertEquals(Reason.NOT_A_NUMBER, bad("100+"))
+        assertEquals(Reason.NOT_A_NUMBER, bad("-100"))
+        assertEquals(Reason.NOT_A_NUMBER, bad("100++5"))
+        assertEquals(Reason.ZERO, bad("100-100"))
+        assertEquals(Reason.ZERO, bad("100-200"))
+        assertEquals(Reason.TOO_MANY_DECIMALS, bad("10+1.555"))
+    }
 }

@@ -88,12 +88,12 @@ class WorkplaceRepository @Inject constructor(
             id
         }
 
-    suspend fun update(uid: String, id: String, name: String, openingBalance: Paise): AppResult<Unit> =
+    /** Renames a workplace. Its opening balance is fixed at creation and never sent again. */
+    suspend fun rename(uid: String, id: String, name: String): AppResult<Unit> =
         cloudWrite(online) {
             workplaces(uid).document(id).update(
                 mapOf(
                     "name" to name.trim(),
-                    "openingBalancePaise" to openingBalance.value,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()

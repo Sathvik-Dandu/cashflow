@@ -147,15 +147,16 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [ ] Create the release keystore (you) and add its SHA-1 to Firebase
 
 ### Phase 11 — Redesign round (from the Dribbble references)
-- [ ] Bottom navigation bar
-- [ ] Expense report (by category, over time) and monthly report
-- [ ] Amount fields accept + and − (e.g. 1200+350-50)
-- [ ] Dark theme
-- [ ] Choice of colour gradient themes (you pick from a sheet of combos)
-- [ ] Opening balance fixed after a workplace is created
-- [ ] Quick, smooth workplace switching
+- [x] Bottom navigation bar
+- [x] Expense report (by category, over time) and monthly report
+- [x] Amount fields accept + and − (e.g. 1200+350-50)
+- [x] Dark theme
+- [x] Choice of colour gradient themes (you pick from a sheet of combos)
+- [x] Opening balance fixed after a workplace is created
+- [x] Quick, smooth workplace switching
 
 ---
 
 ## Design checkpoints
 I'll stop and tell you before **Phase 1** (brand + design system) and before the first screen of each UI-heavy phase, so you can run `/frontend-design:frontend-design` if you want. Visual direction: minimal, calm, fintech-grade (GPay / slice / Navi feel) — big clear numbers, generous whitespace, one strong accent colour, no gradients-everywhere, no generic template look.
+- [ ] Publish the updated rules (opening balance locked)

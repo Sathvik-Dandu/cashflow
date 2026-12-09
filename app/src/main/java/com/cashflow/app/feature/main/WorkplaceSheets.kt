@@ -1,5 +1,24 @@
 package com.cashflow.app.feature.main
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.cashflow.app.core.ui.components.GroupHeading
+import com.cashflow.app.core.ui.theme.AppGradient
+import com.cashflow.app.core.ui.theme.Radius
+import com.cashflow.app.core.ui.theme.ThemeMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -134,20 +153,28 @@ fun WorkplaceEditorSheet(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(Space.sm))
+        if (state.isNew) {
         CashflowTextField(
             value = state.amount,
-            onValueChange = { new -> if (new.all { it.isDigit() || it == '.' || it == ',' }) onAmount(new) },
+            onValueChange = { new -> if (new.all { it.isDigit() || it == '.' || it == ',' || it == '+' || it == '-' || it == ' ' }) onAmount(new) },
             label = "Opening balance",
             error = state.amountError,
             enabled = !state.saving,
             prefix = { Text(Inr.SYMBOL + " ") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSave() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (state.amountError == null) {
+        }
+        if (!state.isNew) {
+            Group {
+                GroupRow("Opening balance", subtitle = "Fixed when the workplace was created") {
+                    Text(Inr.format(state.openingBalance), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        } else if (state.amountError == null) {
             Text(
-                "Money this workplace already has today. Leave empty for ₹0.",
+                "Money this workplace already has today. Leave empty for ₹0. It can't be changed later.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Cashflow.colors.textSecondary,
                 modifier = Modifier.padding(start = Space.md, top = Space.xxs),
@@ -247,6 +274,8 @@ fun AccountSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(Space.lg))
+        AppearanceSection(vm)
+        Spacer(Modifier.height(Space.lg))
         SecondaryButton(
             "Sign out",
             onClick = { confirmSignOut = true },
@@ -273,3 +302,51 @@ fun OpeningAmount(wp: com.cashflow.app.data.workplace.Workplace) {
     AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge, color = Cashflow.colors.textSecondary)
 }
 
+/** Light, dark or follow the phone, and the colour theme. Applies at once and stays on this phone. */
+@Composable
+private fun AppearanceSection(vm: MainViewModel) {
+    val theme by vm.theme.collectAsStateWithLifecycle()
+    val c = Cashflow.colors
+    GroupHeading("Appearance")
+    Row(
+        Modifier.fillMaxWidth().clip(Radius.Pill).background(c.group).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            val on = theme.mode == mode
+            Box(
+                Modifier.weight(1f).clip(Radius.Pill)
+                    .background(if (on) MaterialTheme.colorScheme.background else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton) { vm.setThemeMode(mode) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(mode.label, style = MaterialTheme.typography.titleSmall, color = if (on) MaterialTheme.colorScheme.onBackground else c.textSecondary)
+            }
+        }
+    }
+    Spacer(Modifier.height(Space.md))
+    Text("Colour", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = Space.xxs, bottom = Space.xs))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        AppGradient.entries.forEach { g ->
+            val on = theme.gradient == g
+            Column(
+                Modifier.width(72.dp).clip(Radius.Input)
+                    .selectable(selected = on, role = Role.RadioButton) { vm.setGradient(g) }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(if (c.isDark) g.dark else g.light))
+                        .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.background, CircleShape) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(g.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = if (on) MaterialTheme.colorScheme.onBackground else c.textSecondary)
+            }
+        }
+    }
+}

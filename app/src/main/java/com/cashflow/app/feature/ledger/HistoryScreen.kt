@@ -1,5 +1,6 @@
 package com.cashflow.app.feature.ledger
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 @Composable
-fun HistoryScreen(vm: LedgerViewModel, onBack: () -> Unit, onManageCategories: () -> Unit) {
+fun HistoryScreen(vm: LedgerViewModel, onBack: (() -> Unit)?, onManageCategories: () -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val filter by vm.historyFilter.collectAsStateWithLifecycle()
     val list by vm.history.collectAsStateWithLifecycle()
@@ -88,7 +89,8 @@ fun HistoryScreen(vm: LedgerViewModel, onBack: () -> Unit, onManageCategories: (
                 Modifier.fillMaxWidth().padding(start = Space.gutter - 12.dp, end = Space.gutter - 12.dp, top = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                else Spacer(Modifier.width(8.dp))
                 Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 IconButton(onClick = { vm.startAdd(TxType.EXPENSE) }) { Icon(Icons.Rounded.Add, contentDescription = "Add transaction", tint = c.brand) }
             }

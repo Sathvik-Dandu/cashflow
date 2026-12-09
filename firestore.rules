@@ -65,7 +65,10 @@ service cloud.firestore {
         allow read: if isOwner(uid);
         allow create: if isOwner(uid) && validWorkplace() && request.resource.data.deleting == false;
         // Once marked for deletion a workplace can't be edited back to life (it can only be deleted).
-        allow update: if isOwner(uid) && validWorkplace() && resource.data.deleting != true;
+        // The opening balance is fixed when the workplace is created.
+        allow update: if isOwner(uid) && validWorkplace() && resource.data.deleting != true
+          && request.resource.data.openingBalancePaise == resource.data.openingBalancePaise
+          && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if isOwner(uid);
 
         function recordPath(uid, wpId, recordId) {

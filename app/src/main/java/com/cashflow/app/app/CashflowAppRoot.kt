@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.cashflow.app.core.ui.theme.Cashflow
 import com.cashflow.app.data.auth.Session
 import com.cashflow.app.feature.auth.ResetPasswordScreen
 import com.cashflow.app.feature.auth.SignInScreen
@@ -46,10 +47,11 @@ fun CashflowAppRoot(vm: AppViewModel = hiltViewModel()) {
         else -> RootScreen.Auth
     }
 
-    // Light status-bar icons on the red loader, dark icons on the white app.
+    // Light status-bar icons on the loader and in dark mode, dark icons on the light app.
     val activity = LocalActivity.current as? ComponentActivity
-    LaunchedEffect(screen is RootScreen.Loading) {
-        val bars = if (screen is RootScreen.Loading) SystemBarStyle.dark(Color.TRANSPARENT)
+    val dark = Cashflow.colors.isDark
+    LaunchedEffect(screen is RootScreen.Loading, dark) {
+        val bars = if (screen is RootScreen.Loading || dark) SystemBarStyle.dark(Color.TRANSPARENT)
         else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         activity?.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
     }

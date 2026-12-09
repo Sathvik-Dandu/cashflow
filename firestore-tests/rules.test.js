@@ -125,6 +125,13 @@ describe('workplaces', () => {
     await assertFails(setDoc(doc(alice(), 'users/alice/workplaces/w2'), wp({ updatedAt: Timestamp.fromMillis(0) })));
   });
 
+  test('a workplace can be renamed, but its opening balance is fixed', async () => {
+    await seed(WP, { name: 'Personal', openingBalancePaise: 1000, deleting: false, createdAt: now(), updatedAt: now() });
+    await assertSucceeds(updateDoc(doc(alice(), WP), { name: 'Home', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(alice(), WP), { openingBalancePaise: 2000, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(alice(), WP), { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
+
   test('a workplace marked for deletion cannot be edited back to life, or written into', async () => {
     await seed(WP, { name: 'Personal', openingBalancePaise: 0, deleting: true, createdAt: now(), updatedAt: now() });
     await assertFails(updateDoc(doc(alice(), WP), { deleting: false, updatedAt: serverTimestamp() }));

@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import com.cashflow.app.core.ui.theme.Cashflow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -81,7 +83,7 @@ fun BrandLoader(ready: Boolean, onFinished: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxSize().background(Palette.Khata).semantics { contentDescription = "Cashflow is loading" },
+        Modifier.fillMaxSize().background(Brush.linearGradient(Cashflow.colors.gradient)).semantics { contentDescription = "Cashflow is loading" },
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -47,7 +47,22 @@ data class CashflowColors(
     val group: Color,
     val line: Color,
     val isDark: Boolean,
+    /** Stops for the balance card and other hero surfaces; text on it uses [onGradient]. */
+    val gradient: List<Color> = listOf(Palette.KhataDeep, Palette.Khata),
+    val onGradient: Color = Palette.Paper,
+    /** Snackbar and other inverted surfaces. */
+    val inverse: Color = Palette.Ink,
+    val onInverse: Color = Palette.Paper,
 )
+
+fun cashflowColors(dark: Boolean, theme: AppGradient): CashflowColors = if (dark) {
+    DarkCashflowColors.copy(
+        brand = theme.accentDark, onBrand = Palette.NightBg, gradient = theme.dark,
+        inverse = Color(0xFFEDE8E9), onInverse = Palette.NightBg,
+    )
+} else {
+    LightCashflowColors.copy(brand = theme.accentLight, onBrand = Palette.Paper, gradient = theme.light)
+}
 
 val LightCashflowColors = CashflowColors(
     brand = Palette.Khata,

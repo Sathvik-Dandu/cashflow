@@ -1,6 +1,18 @@
 package com.cashflow.app.feature.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -128,7 +140,7 @@ fun HomeScreen(
                 is WorkplacesState.Ready -> {
                     val selected = s.selected
                     if (selected == null) NoWorkplaces(name = name, onCreate = vm::startCreate, onOpenAccount = onOpenAccount)
-                    else WorkplaceHome(selected, name, ledger, lending, onBehalf, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories, onOpenLending, onOpenOnBehalf)
+                    else WorkplaceHome(selected, s.workplaces, vm::select, name, ledger, lending, onBehalf, onOpenSwitcher, onOpenAccount, onOpenHistory, onOpenCategories, onOpenLending, onOpenOnBehalf)
                 }
             }
         }
@@ -186,13 +198,14 @@ private fun Avatar(name: String, onClick: () -> Unit) {
 @Composable
 private fun WorkplaceHome(
     wp: Workplace,
+    workplaces: List<Workplace>,
+    onSelect: (String) -> Unit,
     name: String,
     ledger: LedgerViewModel,
     lending: LendingViewModel,
     onBehalf: OnBehalfViewModel,
     onOpenSwitcher: () -> Unit,
     onOpenAccount: () -> Unit,
-    onEdit: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenLending: () -> Unit,
@@ -237,36 +250,19 @@ private fun WorkplaceHome(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
         item(key = "balance") {
             Column {
-                Spacer(Modifier.height(Space.xl))
-                when {
-                    error != null -> LoadErrorCard(error, onRetry = refreshAll)
-                    !loaded -> Column {
-                        Skeleton(200.dp, 64.dp, Modifier.padding(vertical = Space.xs))
-                        Skeleton(96.dp, 20.dp)
-                    }
-                    // The balance: the one loud element. It rolls up or down when it changes; tap to see the sum.
-                    else -> Column(
-                    Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show how Available is worked out") { showBreakdown = true },
-                ) {
-                    AnimatedContent(
-                        targetState = sheet.available,
-                        transitionSpec = {
-                            val up = targetState > initialState
-                            (slideInVertically(tween(260)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(260)))
-                                .togetherWith(slideOutVertically(tween(200)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(160)))
-                        },
-                        label = "balance",
-                    ) { amount -> AmountText(amount, style = MaterialTheme.typography.displayLarge) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
-                        Icon(Icons.Rounded.Info, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(16.dp))
-                    }
-                }
-                }
-                Spacer(Modifier.height(Space.lg))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    PrimaryButton("Expense", onClick = { ledger.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Remove, modifier = Modifier.weight(1f))
-                    SecondaryButton("Income", onClick = { ledger.startAdd(TxType.INCOME) }, icon = Icons.Rounded.Add, modifier = Modifier.weight(1f))
+                Spacer(Modifier.height(Space.md))
+                BalanceCard(
+                    wp = wp,
+                    workplaces = workplaces,
+                    available = if (ready) sheet.available else null,
+                    onSwitch = onSelect,
+                    onBreakdown = { showBreakdown = true },
+                    onExpense = { ledger.startAdd(TxType.EXPENSE) },
+                    onIncome = { ledger.startAdd(TxType.INCOME) },
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(Space.md))
+                    LoadErrorCard(error, onRetry = refreshAll)
                 }
                 if (!loaded) HomeSkeleton()
                 if (ready) {
@@ -286,7 +282,7 @@ private fun WorkplaceHome(
                 Spacer(Modifier.height(Space.lg))
                 GroupHeading("${wp.name} totals")
                 Group {
-                    GroupRow("Opening balance", subtitle = "Tap to change", onClick = onEdit) {
+                    GroupRow("Opening balance", subtitle = "Set when the workplace was created") {
                         AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -459,4 +455,113 @@ private fun CenteredLoading() {
 internal fun friendlyFirstName(fullName: String): String {
     val parts = fullName.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
     return parts.firstOrNull { it.trimEnd('.').length > 1 }?.trimEnd('.') ?: parts.firstOrNull() ?: "there"
+}
+
+/**
+ * The balance on the theme's gradient, with quick adds. Swipe sideways to move to the next or
+ * previous workplace; the dots show where you are.
+ */
+@Composable
+private fun BalanceCard(
+    wp: Workplace,
+    workplaces: List<Workplace>,
+    available: Paise?,
+    onSwitch: (String) -> Unit,
+    onBreakdown: () -> Unit,
+    onExpense: () -> Unit,
+    onIncome: () -> Unit,
+) {
+    val c = Cashflow.colors
+    val index = workplaces.indexOfFirst { it.id == wp.id }.coerceAtLeast(0)
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val canSwipe = workplaces.size > 1
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationX = drag.value * 0.35f; alpha = 1f - (kotlin.math.abs(drag.value) / (threshold * 6)).coerceAtMost(0.25f) }
+            .clip(Radius.Hero)
+            .background(Brush.linearGradient(c.gradient))
+            .then(
+                if (!canSwipe) Modifier else Modifier.pointerInput(wp.id, workplaces.size) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val d = drag.value
+                            val target = when {
+                                d <= -threshold -> workplaces[(index + 1) % workplaces.size]
+                                d >= threshold -> workplaces[(index - 1 + workplaces.size) % workplaces.size]
+                                else -> null
+                            }
+                            scope.launch { drag.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                            target?.let { onSwitch(it.id) }
+                        },
+                        onDragCancel = { scope.launch { drag.animateTo(0f) } },
+                    ) { change, dx ->
+                        change.consume()
+                        scope.launch { drag.snapTo(drag.value + dx) }
+                    }
+                },
+            )
+            .padding(Space.lg),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedContent(wp.name, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "wpName", modifier = Modifier.weight(1f)) { n ->
+                Text(n, style = MaterialTheme.typography.titleSmall, color = c.onGradient.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (canSwipe) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.semantics { contentDescription = "Workplace ${index + 1} of ${workplaces.size}. Swipe the card to switch." }) {
+                workplaces.forEachIndexed { i, _ ->
+                    val on = i == index
+                    val w by animateDpAsState(if (on) 16.dp else 6.dp, label = "dot")
+                    Box(Modifier.height(6.dp).width(w).clip(Radius.Pill).background(c.onGradient.copy(alpha = if (on) 0.95f else 0.35f)))
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.md))
+        Column(Modifier.clickable(interactionSource = null, indication = null, enabled = available != null, onClickLabel = "Show how Available is worked out", onClick = onBreakdown)) {
+            if (available == null) {
+                Box(Modifier.padding(vertical = 10.dp).size(width = 190.dp, height = 48.dp).clip(Radius.Input).background(c.onGradient.copy(alpha = 0.14f)))
+            } else {
+                AnimatedContent(
+                    targetState = wp.id to available,
+                    transitionSpec = {
+                        if (initialState.first != targetState.first) fadeIn(tween(260)) togetherWith fadeOut(tween(140))
+                        else {
+                            val up = targetState.second > initialState.second
+                            (slideInVertically(tween(260)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(260)))
+                                .togetherWith(slideOutVertically(tween(200)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(160)))
+                        }
+                    },
+                    label = "balance",
+                ) { (_, amount) -> AmountText(amount, style = MaterialTheme.typography.displayLarge, color = c.onGradient) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.onGradient.copy(alpha = 0.85f))
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = c.onGradient.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.height(Space.lg))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            CardButton("Expense", Icons.Rounded.Remove, onExpense, Modifier.weight(1f), filled = true)
+            CardButton("Income", Icons.Rounded.Add, onIncome, Modifier.weight(1f), filled = false)
+        }
+    }
+}
+
+@Composable
+private fun CardButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier, filled: Boolean) {
+    val c = Cashflow.colors
+    val fg = if (filled) c.gradient.getOrElse(1) { c.brand } else c.onGradient
+    Row(
+        modifier.height(48.dp).clip(Radius.Pill)
+            .background(if (filled) c.onGradient else c.onGradient.copy(alpha = 0.16f))
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium, color = fg)
+    }
 }

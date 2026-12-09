@@ -29,7 +29,7 @@ enum class BannerTone { ERROR, SUCCESS }
 @Composable
 fun MessageBanner(text: String, tone: BannerTone, modifier: Modifier = Modifier) {
     val (bg, fg) = when (tone) {
-        BannerTone.ERROR -> Color(0xFFFCE9E9) to MaterialTheme.colorScheme.error
+        BannerTone.ERROR -> (if (Cashflow.colors.isDark) Color(0xFF3A1E21) else Color(0xFFFCE9E9)) to MaterialTheme.colorScheme.error
         BannerTone.SUCCESS -> Cashflow.colors.incomeTint to Cashflow.colors.income
     }
     Row(

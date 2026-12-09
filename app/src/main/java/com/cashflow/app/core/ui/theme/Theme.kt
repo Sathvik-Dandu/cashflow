@@ -6,6 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 
 private val LightScheme = lightColorScheme(
@@ -60,12 +61,17 @@ private val DarkScheme = darkColorScheme(
 
 private val LocalCashflowColors = staticCompositionLocalOf { LightCashflowColors }
 
-/** Light by default (per brief). Dark becomes a user setting later. */
+/** Light or dark, tinted by the chosen [theme]; Midnight unless the user picks another. */
 @Composable
-fun CashflowTheme(dark: Boolean = false, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalCashflowColors provides if (dark) DarkCashflowColors else LightCashflowColors) {
+fun CashflowTheme(dark: Boolean = false, theme: AppGradient = AppGradient.MIDNIGHT, content: @Composable () -> Unit) {
+    val colors = remember(dark, theme) { cashflowColors(dark, theme) }
+    val scheme = remember(dark, theme) {
+        if (dark) DarkScheme.copy(primary = colors.brand, onPrimary = colors.onBrand)
+        else LightScheme.copy(primary = colors.brand, onPrimary = colors.onBrand, primaryContainer = colors.group, onPrimaryContainer = colors.brand)
+    }
+    CompositionLocalProvider(LocalCashflowColors provides colors) {
         MaterialTheme(
-            colorScheme = if (dark) DarkScheme else LightScheme,
+            colorScheme = scheme,
             typography = CashflowTypography,
             shapes = CashflowShapes,
             content = content,
