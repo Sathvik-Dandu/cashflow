@@ -162,7 +162,7 @@ fun MainShell(uid: String) {
             composable("people") {
                 val (route, owed) = if (peopleTab == 0) "lending" to lending else "onbehalf" to onBehalf
                 LendingScreen(
-                    vm = owed, onBack = null,
+                    vm = owed, onBack = null, title = "People",
                     onOpen = { id -> nav.navigate("$route/$id") { launchSingleTop = true } },
                     header = {
                         Segmented(

@@ -70,7 +70,7 @@ import com.cashflow.app.core.ui.theme.Space
 import com.cashflow.app.feature.ledger.Pill
 
 @Composable
-fun LendingScreen(vm: OwedViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, header: @Composable () -> Unit = {}) {
+fun LendingScreen(vm: OwedViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, header: @Composable () -> Unit = {}, title: String? = null) {
     val data by vm.data.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val list by vm.visible.collectAsStateWithLifecycle()
@@ -87,7 +87,7 @@ fun LendingScreen(vm: OwedViewModel, onBack: (() -> Unit)?, onOpen: (String) -> 
             ) {
                 if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 else Spacer(Modifier.width(8.dp))
-                Text(t.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Text(title ?: t.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 IconButton(onClick = { vm.startAdd() }) { Icon(Icons.Rounded.Add, contentDescription = t.add, tint = c.brand) }
             }
 
