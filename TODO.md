@@ -102,16 +102,21 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Firestore rules for transactions and categories published and verified (create with category, edit, delete)
 
 ### Phase 5 — Dashboard
-- [ ] Available balance hero card + all summary figures for the selected workplace
-- [ ] Recent transactions, quick-add actions
-- [ ] Live recalculation on any change / workplace switch
-- [ ] Unit tests for the balance engine (all edge cases incl. conversion)
+- [x] Available balance hero (tap for the line-by-line breakdown) + all summary figures for the selected workplace
+- [x] This month: spent, earned, comparison with last month, top categories (tap to open filtered history)
+- [x] Recent transactions, quick-add actions
+- [x] Live recalculation on any change / workplace switch
+- [x] Unit tests for the balance engine (lending, paid on behalf, conversion never double-counts) and month summary
+- [x] Lending totals feed the engine (paid on behalf joins in Phase 7)
 
 ### Phase 6 — Lent Money
-- [ ] Records: person, description, amount, date/time, notes, due date
-- [ ] Partial/full repayments; edit/delete repayments; history
-- [ ] Status: Pending / Partially Repaid / Fully Repaid
-- [ ] Summary cards, person-wise totals, search / filter / sort, details screen
+- [x] Records: person, description, amount, date/time, notes, due date
+- [x] Partial/full repayments; edit/delete repayments (with Undo); history
+- [x] Status: Pending / Partially Repaid / Fully Repaid
+- [x] Summary, person-wise totals, search / filter / sort, details screen
+- [x] Repaid total updated atomically with each repayment; rules reject any mismatch or over-repayment
+- [x] Feeds the dashboard: Lent out tile and Available balance
+- [x] Phase 6 Firestore rules published and verified on device
 
 ### Phase 7 — Paid on Behalf / Reimbursements
 - [ ] Same screens/components as Lending (shared generic components, only terminology + data differ)

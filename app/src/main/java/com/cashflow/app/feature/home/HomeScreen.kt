@@ -24,7 +24,24 @@ import com.cashflow.app.feature.ledger.HistoryFilter
 import com.cashflow.app.feature.ledger.LedgerViewModel
 import com.cashflow.app.feature.ledger.TransactionRow
 import com.cashflow.app.feature.ledger.TypeFilter
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.cashflow.app.feature.dashboard.BalanceBreakdownSheet
+import com.cashflow.app.feature.lending.LendingViewModel
+import com.cashflow.app.feature.dashboard.BalanceEngine
+import com.cashflow.app.feature.dashboard.BalanceInputs
+import com.cashflow.app.feature.dashboard.MonthCard
+import com.cashflow.app.feature.dashboard.monthSummary
+import com.cashflow.app.feature.ledger.CategoryFilter
+import com.cashflow.app.feature.ledger.DayRange
+import java.time.LocalDate
 import androidx.compose.foundation.background
+import com.cashflow.app.core.money.Paise
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,18 +95,17 @@ import com.cashflow.app.feature.main.MainViewModel
 import com.cashflow.app.feature.main.ProfileStatus
 import com.cashflow.app.feature.main.WorkplacesState
 
-/**
- * Home for the open workplace. Until transactions arrive (Phase 4) the available balance is
- * the opening balance; the full dashboard replaces the lower half in Phase 5.
- */
+/** Home for the open workplace: the available balance, quick adds, this month, totals and recent entries. */
 @Composable
 fun HomeScreen(
     vm: MainViewModel,
     ledger: LedgerViewModel,
+    lending: LendingViewModel,
     onOpenSwitcher: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenLending: () -> Unit,
 ) {
     val state by vm.workplaces.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
@@ -105,7 +121,7 @@ fun HomeScreen(
                 is WorkplacesState.Ready -> {
                     val selected = s.selected
                     if (selected == null) NoWorkplaces(name = name, onCreate = vm::startCreate, onOpenAccount = onOpenAccount)
-                    else WorkplaceHome(selected, name, ledger, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories)
+                    else WorkplaceHome(selected, name, ledger, lending, onOpenSwitcher, onOpenAccount, onEdit = { vm.startEdit(selected) }, onOpenHistory, onOpenCategories, onOpenLending)
                 }
             }
         }
@@ -165,58 +181,111 @@ private fun WorkplaceHome(
     wp: Workplace,
     name: String,
     ledger: LedgerViewModel,
+    lending: LendingViewModel,
     onOpenSwitcher: () -> Unit,
     onOpenAccount: () -> Unit,
     onEdit: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenLending: () -> Unit,
 ) {
     val c = Cashflow.colors
     val data by ledger.data.collectAsStateWithLifecycle()
+    val lendingData by lending.data.collectAsStateWithLifecycle()
     val totals = data.totals
-    val available = wp.openingBalance + totals.income - totals.expenses
+    val lent = lendingData.totals
+    // Paid-on-behalf totals join these inputs in Phase 7.
+    val sheet = remember(wp.openingBalance, totals, lent) {
+        BalanceEngine.compute(
+            BalanceInputs(
+                opening = wp.openingBalance, income = totals.income, expenses = totals.expenses,
+                lent = lent.lent, lendingRepaid = lent.repaid,
+            ),
+        )
+    }
+    val month = remember(data.transactions, data.categories) { monthSummary(data.transactions, data.categoriesById) }
     val recent = data.transactions.take(RECENT_COUNT)
+    var showBreakdown by rememberSaveable { mutableStateOf(false) }
+    val openHistory: (HistoryFilter) -> Unit = { f -> ledger.updateFilter { f }; onOpenHistory() }
 
     TopBar(name, onOpenAccount) { SwitcherChip(wp.name, onOpenSwitcher) }
     LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
         item(key = "balance") {
             Column {
                 Spacer(Modifier.height(Space.xl))
-                // The balance: the one loud element. It rolls up or down when it changes.
-                AnimatedContent(
-                    targetState = available,
-                    transitionSpec = {
-                        val up = targetState > initialState
-                        (slideInVertically(tween(260)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(260)))
-                            .togetherWith(slideOutVertically(tween(200)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(160)))
-                    },
-                    label = "balance",
-                ) { amount ->
-                    AmountText(amount, style = MaterialTheme.typography.displayLarge)
+                // The balance: the one loud element. It rolls up or down when it changes; tap to see the sum.
+                Column(
+                    Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show how Available is worked out") { showBreakdown = true },
+                ) {
+                    AnimatedContent(
+                        targetState = sheet.available,
+                        transitionSpec = {
+                            val up = targetState > initialState
+                            (slideInVertically(tween(260)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(260)))
+                                .togetherWith(slideOutVertically(tween(200)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(160)))
+                        },
+                        label = "balance",
+                    ) { amount -> AmountText(amount, style = MaterialTheme.typography.displayLarge) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(16.dp))
+                    }
                 }
-                Text("Available", style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
                 Spacer(Modifier.height(Space.lg))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton("Expense", onClick = { ledger.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Remove, modifier = Modifier.weight(1f))
                     SecondaryButton("Income", onClick = { ledger.startAdd(TxType.INCOME) }, icon = Icons.Rounded.Add, modifier = Modifier.weight(1f))
                 }
+                if (data.transactions.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.lg))
+                    MonthCard(month, onCategoryClick = { id ->
+                        val today = LocalDate.now()
+                        openHistory(
+                            HistoryFilter(
+                                type = TypeFilter.EXPENSE,
+                                category = if (id == null) CategoryFilter.Uncategorized else CategoryFilter.Only(id),
+                                range = DayRange(today.withDayOfMonth(1), today),
+                            ),
+                        )
+                    })
+                }
                 Spacer(Modifier.height(Space.lg))
+                GroupHeading("${wp.name} totals")
                 Group {
                     GroupRow("Opening balance", subtitle = "Tap to change", onClick = onEdit) {
                         AmountText(wp.openingBalance, style = MaterialTheme.typography.bodyLarge)
                     }
-                    GroupDivider()
-                    GroupRow("Income", onClick = { ledger.updateFilter { HistoryFilter(type = TypeFilter.INCOME) }; onOpenHistory() }) {
-                        AmountText(totals.income, style = MaterialTheme.typography.bodyLarge, color = if (totals.income.isZero) Color.Unspecified else c.income, sign = if (totals.income.isZero) AmountSign.AUTO else AmountSign.PLUS)
-                    }
-                    GroupDivider()
-                    GroupRow("Expenses", onClick = { ledger.updateFilter { HistoryFilter(type = TypeFilter.EXPENSE) }; onOpenHistory() }) {
-                        AmountText(totals.expenses, style = MaterialTheme.typography.bodyLarge, sign = if (totals.expenses.isZero) AmountSign.AUTO else AmountSign.MINUS)
-                    }
+                }
+                Spacer(Modifier.height(Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.height(IntrinsicSize.Min)) {
+                    StatTile(
+                        "Income", totals.income, Modifier.weight(1f),
+                        color = if (totals.income.isZero) Color.Unspecified else c.income,
+                        sign = if (totals.income.isZero) AmountSign.AUTO else AmountSign.PLUS,
+                        onClick = { openHistory(HistoryFilter(type = TypeFilter.INCOME)) },
+                    )
+                    StatTile(
+                        "Expenses", totals.expenses, Modifier.weight(1f),
+                        sign = if (totals.expenses.isZero) AmountSign.AUTO else AmountSign.MINUS,
+                        onClick = { openHistory(HistoryFilter(type = TypeFilter.EXPENSE)) },
+                    )
+                }
+                Spacer(Modifier.height(Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.height(IntrinsicSize.Min)) {
+                    StatTile(
+                        "Lent out", sheet.outstandingLending, Modifier.weight(1f),
+                        note = if (sheet.outstandingLending.isZero) "Nobody owes you" else "Still to come back",
+                        onClick = onOpenLending,
+                    )
+                    StatTile(
+                        "Paid on behalf", sheet.outstandingReimbursements, Modifier.weight(1f),
+                        note = if (sheet.outstandingReimbursements.isZero) "Nothing pending" else "Still to be paid back",
+                        onClick = null,
+                    )
                 }
                 Spacer(Modifier.height(Space.lg))
                 GroupHeading("Recent") {
-                    if (data.transactions.isNotEmpty()) QuietButton("See all", onClick = { ledger.updateFilter { HistoryFilter() }; onOpenHistory() })
+                    if (data.transactions.isNotEmpty()) QuietButton("See all", onClick = { openHistory(HistoryFilter()) })
                 }
             }
         }
@@ -261,9 +330,38 @@ private fun WorkplaceHome(
             }
         }
     }
+
+    if (showBreakdown) BalanceBreakdownSheet(sheet, onDismiss = { showBreakdown = false })
 }
 
 private const val RECENT_COUNT = 6
+
+/** One figure in the totals grid: a label, the amount, and an optional quiet note. */
+@Composable
+private fun StatTile(
+    label: String,
+    amount: Paise,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    color: Color = Color.Unspecified,
+    sign: AmountSign = AmountSign.AUTO,
+    onClick: (() -> Unit)?,
+) {
+    val c = Cashflow.colors
+    Column(
+        modifier.fillMaxHeight().clip(Radius.Group).background(c.group)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = Space.md, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+            if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textFaint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        AmountText(amount, style = MaterialTheme.typography.titleLarge, color = color, sign = sign)
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    }
+}
 
 @Composable
 private fun NoWorkplaces(name: String, onCreate: () -> Unit, onOpenAccount: () -> Unit) {

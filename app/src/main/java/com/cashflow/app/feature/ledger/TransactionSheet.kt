@@ -99,35 +99,13 @@ fun TransactionSheet(
         Spacer(Modifier.height(Space.lg))
 
         // The amount: same treatment as the balance, small raised ₹ and large rupees.
-        val amountColor = if (income) c.income else MaterialTheme.colorScheme.onBackground
-        Row(verticalAlignment = Alignment.Top) {
-            Text(
-                Inr.SYMBOL,
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = NumeralFont),
-                color = if (state.amount.isEmpty()) c.textFaint else amountColor,
-                modifier = Modifier.padding(top = 6.dp, end = 6.dp),
-            )
-            BasicTextField(
-                value = state.amount,
-                onValueChange = { new ->
-                    val cleaned = new.filter { it.isDigit() || it == '.' }
-                    if (cleaned.count { it == '.' } <= 1 && cleaned.substringAfter('.', "").length <= 2 && cleaned.substringBefore('.').length <= 12) onAmount(cleaned)
-                },
-                textStyle = MaterialTheme.typography.displayMedium.copy(fontFamily = NumeralFont, color = amountColor),
-                singleLine = true,
-                cursorBrush = SolidColor(c.brand),
-                visualTransformation = IndianGroupingTransformation,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                modifier = Modifier.weight(1f).focusRequester(amountFocus),
-                decorationBox = { inner ->
-                    if (state.amount.isEmpty()) Text("0", style = MaterialTheme.typography.displayMedium.copy(fontFamily = NumeralFont), color = c.textFaint)
-                    inner()
-                },
-            )
-        }
-        state.amountError?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Space.xxs))
-        }
+        BigAmountInput(
+            amount = state.amount,
+            onAmount = onAmount,
+            color = if (income) c.income else MaterialTheme.colorScheme.onBackground,
+            error = state.amountError,
+            focusRequester = amountFocus,
+        )
         Spacer(Modifier.height(Space.lg))
 
         CashflowTextField(
@@ -197,18 +175,62 @@ fun TransactionSheet(
     }
 }
 
+/** Large amount entry with a small raised ₹ and live Indian digit grouping. */
+@Composable
+internal fun BigAmountInput(
+    amount: String,
+    onAmount: (String) -> Unit,
+    color: androidx.compose.ui.graphics.Color,
+    error: String?,
+    focusRequester: FocusRequester,
+    imeAction: ImeAction = ImeAction.Next,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val c = Cashflow.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            Inr.SYMBOL,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = NumeralFont),
+            color = if (amount.isEmpty()) c.textFaint else color,
+            modifier = Modifier.padding(top = 6.dp, end = 6.dp),
+        )
+        BasicTextField(
+            value = amount,
+            onValueChange = { new ->
+                val cleaned = new.filter { it.isDigit() || it == '.' }
+                if (cleaned.count { it == '.' } <= 1 && cleaned.substringAfter('.', "").length <= 2 && cleaned.substringBefore('.').length <= 12) onAmount(cleaned)
+            },
+            textStyle = MaterialTheme.typography.displayMedium.copy(fontFamily = NumeralFont, color = color),
+            singleLine = true,
+            cursorBrush = SolidColor(c.brand),
+            visualTransformation = IndianGroupingTransformation,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+            keyboardActions = keyboardActions,
+            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+            decorationBox = { inner ->
+                if (amount.isEmpty()) Text("0", style = MaterialTheme.typography.displayMedium.copy(fontFamily = NumeralFont), color = c.textFaint)
+                inner()
+            },
+        )
+    }
+    error?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Space.xxs))
+    }
+}
+
+/** Date picker in the app's colours. Past dates only, unless [futureOnly] (for due dates). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun DateDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit, futureOnly: Boolean = false, extraButton: (@Composable () -> Unit)? = null) {
     val zone = ZoneId.systemDefault()
     val current = Instant.ofEpochMilli(millis).atZone(zone)
     val todayUtc = LocalDate.now(zone).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val state = rememberDatePickerState(
         initialSelectedDateMillis = current.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = object : SelectableDates {
-            // Money already moved: no dates in the future.
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc
-            override fun isSelectableYear(year: Int) = year <= LocalDate.now(zone).year
+            // Money already moved: no dates in the future. A due date is today or later.
+            override fun isSelectableDate(utcTimeMillis: Long) = if (futureOnly) utcTimeMillis >= todayUtc else utcTimeMillis <= todayUtc
+            override fun isSelectableYear(year: Int) = if (futureOnly) year >= LocalDate.now(zone).year else year <= LocalDate.now(zone).year
         },
     )
     val brand = Cashflow.colors.brand
@@ -220,7 +242,12 @@ private fun DateDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Un
                 if (picked != null) onPick(picked.atTime(current.toLocalTime()).atZone(zone).toInstant().toEpochMilli()) else onDismiss()
             }) { Text("Done", color = brand) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                extraButton?.invoke()
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
         colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
     ) {
         DatePicker(
@@ -239,7 +266,7 @@ private fun DateDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(millis: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val current = Instant.ofEpochMilli(millis).atZone(zone)
     val state = rememberTimePickerState(initialHour = current.hour, initialMinute = current.minute, is24Hour = false)

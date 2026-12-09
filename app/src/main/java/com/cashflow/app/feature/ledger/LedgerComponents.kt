@@ -23,9 +23,11 @@ import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,9 +167,12 @@ fun Pill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        leading?.invoke()
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
-        trailing?.invoke()
+        // Icons follow the text colour, so they stay visible on a selected (ink) pill.
+        CompositionLocalProvider(LocalContentColor provides fg) {
+            leading?.invoke()
+            Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+            trailing?.invoke()
+        }
     }
 }
 
