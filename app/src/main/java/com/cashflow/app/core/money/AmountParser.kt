@@ -1,5 +1,8 @@
 package com.cashflow.app.core.money
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 /** Turns what the user typed in an amount field into exact paise. */
 object AmountParser {
 
@@ -14,50 +17,79 @@ object AmountParser {
     enum class Reason { EMPTY, NOT_A_NUMBER, TOO_MANY_DECIMALS, ZERO, TOO_LARGE }
 
     /**
-     * Accepts "1500", "1,500", "1,50,000.5", "₹ 1,500.75", and sums like "1200+350-50" or
-     * "500 − 120". Each term may have at most two decimal places. The result must be above zero
-     * (or zero when [allowZero]) and at most [MAX]; a leading minus is not allowed.
+     * Accepts plain amounts ("1500", "1,50,000.5", "₹ 1,500.75") and calculations with
+     * + − × ÷, e.g. "1200+350-50", "250×4", "1000÷3". × and ÷ go before + and −, as on a
+     * calculator. Each number may have at most two decimal places; the result is rounded to
+     * the nearest paisa. The result must be above zero (or zero when [allowZero]) and at most
+     * [MAX]. A leading operator, two operators in a row, a trailing operator or ÷ 0 is refused.
      */
     fun parse(input: String, allowZero: Boolean = false): Result {
-        val cleaned = input.trim().removePrefix(Inr.SYMBOL).replace(",", "").replace(" ", "")
-            .replace('−', '-').replace('–', '-')
+        val cleaned = normalize(input)
         if (cleaned.isEmpty()) return Result.Invalid(Reason.EMPTY)
-        if (!cleaned.matches(Regex("""[\d.+-]*""")) || cleaned.first() == '-' || cleaned.first() == '+') {
-            return Result.Invalid(Reason.NOT_A_NUMBER)
-        }
-        var total = 0L
-        var sign = 1L
+        if (!cleaned.matches(Regex("""[\d.+\-*/]*"""))) return Result.Invalid(Reason.NOT_A_NUMBER)
+
+        // Split into numbers and operators: n (op n)*
+        val numbers = ArrayList<BigDecimal>()
+        val ops = ArrayList<Char>()
         var start = 0
         for (i in 0..cleaned.length) {
-            if (i < cleaned.length && cleaned[i] != '+' && cleaned[i] != '-') continue
-            val term = when (val r = parseTerm(cleaned.substring(start, i))) {
+            if (i < cleaned.length && cleaned[i] !in OPERATORS) continue
+            when (val r = parseTerm(cleaned.substring(start, i))) {
                 is TermResult.Bad -> return Result.Invalid(r.reason)
-                is TermResult.Good -> r.paise
+                is TermResult.Good -> numbers += BigDecimal.valueOf(r.paise, 2)
             }
-            total += sign * term
-            if (total > MAX.value * 10 || total < -MAX.value * 10) return Result.Invalid(Reason.TOO_LARGE)
-            if (i < cleaned.length) sign = if (cleaned[i] == '+') 1L else -1L
+            if (i < cleaned.length) ops += cleaned[i]
             start = i + 1
         }
+
+        // × and ÷ first, left to right; then + and −.
+        val terms = ArrayList<BigDecimal>().apply { add(numbers[0]) }
+        val addOps = ArrayList<Char>()
+        for ((k, op) in ops.withIndex()) {
+            val next = numbers[k + 1]
+            when (op) {
+                '*' -> terms[terms.lastIndex] = terms.last().multiply(next)
+                '/' -> {
+                    if (next.signum() == 0) return Result.Invalid(Reason.NOT_A_NUMBER)
+                    terms[terms.lastIndex] = terms.last().divide(next, 10, RoundingMode.HALF_UP)
+                }
+                else -> { addOps += op; terms += next }
+            }
+            if (terms.last().abs() > LIMIT) return Result.Invalid(Reason.TOO_LARGE)
+        }
+        var total = terms[0]
+        for ((k, op) in addOps.withIndex()) total = if (op == '+') total.add(terms[k + 1]) else total.subtract(terms[k + 1])
+
+        val paise = total.setScale(2, RoundingMode.HALF_UP)
+        if (paise.abs() > LIMIT) return Result.Invalid(Reason.TOO_LARGE)
+        val value = paise.movePointRight(2).longValueExact()
         return when {
-            total > MAX.value -> Result.Invalid(Reason.TOO_LARGE)
-            total < 0L -> Result.Invalid(Reason.ZERO)
-            total == 0L && !allowZero -> Result.Invalid(Reason.ZERO)
-            else -> Result.Ok(Paise(total))
+            value > MAX.value -> Result.Invalid(Reason.TOO_LARGE)
+            value < 0L -> Result.Invalid(Reason.ZERO)
+            value == 0L && !allowZero -> Result.Invalid(Reason.ZERO)
+            else -> Result.Ok(Paise(value))
         }
     }
 
-    /** True when [input] is a sum such as "1200+350", so a field can show its result. */
-    fun isExpression(input: String): Boolean {
-        val t = input.trim()
-        return t.drop(1).any { it == '+' || it == '-' || it == '−' }
-    }
+    /** True when [input] is a calculation such as "1200+350" or "250×4", so the UI can show its result. */
+    fun isExpression(input: String): Boolean = normalize(input).drop(1).any { it in OPERATORS }
+
+    /** Canonical form: no ₹, commas or spaces; −, ×, ÷ written as -, *, /. */
+    fun normalize(input: String): String = input.trim().removePrefix(Inr.SYMBOL)
+        .replace(",", "").replace(" ", "")
+        .replace('−', '-').replace('–', '-')
+        .replace('×', '*').replace('x', '*').replace('X', '*')
+        .replace('÷', '/')
+
+    private const val OPERATORS = "+-*/"
+    private val LIMIT = BigDecimal("1000000000000000")
 
     private sealed interface TermResult {
         data class Good(val paise: Long) : TermResult
         data class Bad(val reason: Reason) : TermResult
     }
 
+    /** One number of a calculation, as whole paise. */
     private fun parseTerm(term: String): TermResult {
         if (term.isEmpty() || term == "." || !term.matches(Regex("""\d*(\.\d*)?"""))) return TermResult.Bad(Reason.NOT_A_NUMBER)
         val parts = term.split('.')

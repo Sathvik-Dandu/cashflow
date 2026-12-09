@@ -55,4 +55,23 @@ class AmountParserTest {
         assertEquals(Reason.ZERO, bad("100-200"))
         assertEquals(Reason.TOO_MANY_DECIMALS, bad("10+1.555"))
     }
+
+    @Test fun `multiply and divide come before add and subtract`() {
+        assertEquals(1_000_00L, ok("250*4"))
+        assertEquals(1_000_00L, ok("250×4"))
+        assertEquals(250_00L, ok("1000÷4"))
+        assertEquals(1_100_00L, ok("100+250*4"))
+        assertEquals(400_00L, ok("500-200/2"))
+        assertEquals(333_33L, ok("1000/3"))
+        assertEquals(666_67L, ok("2000/3"))
+        assertEquals(1_50L, ok("0.5*3"))
+    }
+
+    @Test fun `bad calculations are refused`() {
+        assertEquals(Reason.NOT_A_NUMBER, bad("100/0"))
+        assertEquals(Reason.NOT_A_NUMBER, bad("*5"))
+        assertEquals(Reason.NOT_A_NUMBER, bad("5*"))
+        assertEquals(Reason.TOO_LARGE, bad("999999999999*999999999999"))
+        assertEquals(Reason.ZERO, bad("5-10/2"))
+    }
 }

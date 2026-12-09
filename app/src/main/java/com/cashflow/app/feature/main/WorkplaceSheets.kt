@@ -50,6 +50,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -154,17 +156,16 @@ fun WorkplaceEditorSheet(
         )
         Spacer(Modifier.height(Space.sm))
         if (state.isNew) {
-        CashflowTextField(
-            value = state.amount,
-            onValueChange = { new -> if (new.all { it.isDigit() || it == '.' || it == ',' || it == '+' || it == '-' || it == ' ' }) onAmount(new) },
-            label = "Opening balance",
-            error = state.amountError,
-            enabled = !state.saving,
-            prefix = { Text(Inr.SYMBOL + " ") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onSave() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            val amountFocus = remember { FocusRequester() }
+            Spacer(Modifier.height(Space.xs))
+            Text("Opening balance", style = MaterialTheme.typography.titleSmall, color = Cashflow.colors.textSecondary)
+            com.cashflow.app.feature.ledger.BigAmountInput(
+                amount = state.amount,
+                onAmount = onAmount,
+                color = MaterialTheme.colorScheme.onBackground,
+                error = state.amountError,
+                focusRequester = amountFocus,
+            )
         }
         if (!state.isNew) {
             Group {

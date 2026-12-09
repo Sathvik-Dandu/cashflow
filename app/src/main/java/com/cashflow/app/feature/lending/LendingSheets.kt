@@ -166,7 +166,7 @@ fun LendingSheet(
             color = MaterialTheme.colorScheme.onBackground,
             error = state.amountError,
             focusRequester = amountFocus,
-            keyboardActions = KeyboardActions(onNext = { descriptionFocus.requestFocus() }),
+            onDone = { descriptionFocus.requestFocus() },
         )
         Spacer(Modifier.height(Space.lg))
 
@@ -274,7 +274,7 @@ fun RepaymentSheet(
             color = c.income,
             error = state.amountError,
             focusRequester = amountFocus,
-            keyboardActions = KeyboardActions(onNext = { noteFocus.requestFocus() }),
+            onDone = { noteFocus.requestFocus() },
         )
         Spacer(Modifier.height(Space.sm))
         // Quick fills: the whole remainder, or half of it.
