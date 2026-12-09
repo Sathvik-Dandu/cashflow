@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="releases/cashflow-1.1.0.apk"><b>Download the APK (v1.1.0, 4 MB)</b></a>
+  <a href="releases/cashflow-1.2.0.apk"><b>Download the APK (v1.2.0, 4 MB)</b></a>
   &nbsp;·&nbsp;
   <a href="#install-on-your-phone">Install</a>
   &nbsp;·&nbsp;
@@ -48,7 +48,7 @@ book small and every number trustworthy:
 | --- | --- |
 | **Workplaces** | Separate books such as Personal and Shop, each with its own balance and records. Swipe the balance card to switch, or pick one from the list. |
 | **Income and expenses** | Add from the round **+** button or the balance card. Categories are optional; Uncategorized is the default. Edit or delete with **Undo**. |
-| **Calculator keypad** | Every amount has its own keypad with **+ − × ÷**: type `1200+350-50`, `250×4` or `1000÷3`, see `= ₹1,500` as you go, and tap **=** to keep the result. × and ÷ work before + and −, as on a calculator, and results are rounded to the paisa. Hold ⌫ to clear. |
+| **Calculator keypad** | Every amount has a large number pad. Tap **+/.** and a panel slides in from the edge with **+ − × ÷** and the point. The big number shows the answer as you type (`85 × 4 + 60` shows **₹400**), with the sum underneath. × and ÷ work before + and −, and results are rounded to the paisa. Hold ‹ to clear. |
 | **History** | Search by description, category or amount; filter by type, category and dates; sort by date or amount. |
 | **Reports** | Month, quarter or year view: spending chart, money in against money out, where it went by category, biggest expenses, and a month-by-month table. Tap any month to open its monthly report. |
 | **Lent money** | Who has your money, partial repayments, due dates and overdue marks. Group by person. |
@@ -66,7 +66,7 @@ in the app and by the security rules, so a book's starting point can't be change
 You need Android 8.0 or newer.
 
 1. On your phone, open this repository and download
-   [`releases/cashflow-1.1.0.apk`](releases/cashflow-1.1.0.apk) (tap **View raw** or the download icon).
+   [`releases/cashflow-1.2.0.apk`](releases/cashflow-1.2.0.apk) (tap **View raw** or the download icon).
 2. Open the downloaded file. If Android asks, allow your browser or file manager to
    **install unknown apps**.
 3. Tap **Install**, then open Cashflow and sign in with email or Google.
@@ -82,7 +82,7 @@ safe in the cloud.
 <summary>Install from a computer with adb</summary>
 
 ```powershell
-adb install -r releases/cashflow-1.1.0.apk
+adb install -r releases/cashflow-1.2.0.apk
 ```
 </details>
 

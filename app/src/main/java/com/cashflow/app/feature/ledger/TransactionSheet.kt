@@ -1,10 +1,9 @@
 package com.cashflow.app.feature.ledger
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,10 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +40,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -138,7 +135,7 @@ fun TransactionSheet(
             QuietButton("Open the record", onClick = onOpenRecord)
         } else {
             TypeToggle(state.type, onType)
-            Spacer(Modifier.height(Space.lg))
+            Spacer(Modifier.height(Space.md))
 
             // The amount: same treatment as the balance, small raised ₹ and large rupees.
             BigAmountInput(
@@ -149,7 +146,7 @@ fun TransactionSheet(
                 focusRequester = amountFocus,
             )
         }
-        Spacer(Modifier.height(Space.lg))
+        Spacer(Modifier.height(Space.md))
 
         CashflowTextField(
             value = state.description,
@@ -159,12 +156,17 @@ fun TransactionSheet(
             keyboardActions = KeyboardActions(onDone = { save() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(Space.md))
+        Spacer(Modifier.height(Space.sm))
 
-        Text("Category", style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
-        Spacer(Modifier.height(Space.xs))
+        // Category and date, compact: one scrolling row of categories, then the date and time.
         val forType = categories.filter { it.type == state.type }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), contentPadding = PaddingValues(end = Space.md)) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            contentPadding = PaddingValues(end = Space.md),
+            modifier = Modifier.semantics { contentDescription = "Category" },
+        ) {
+            item(key = "label") { Icon(Icons.Rounded.Sell, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(18.dp)) }
             item(key = "none") { Pill(UNCATEGORIZED, selected = state.categoryId == null, onClick = { onCategory(null) }) }
             items(forType, key = { it.id }) { cat ->
                 Pill(cat.name, selected = state.categoryId == cat.id, onClick = { onCategory(cat.id) }, modifier = Modifier.animateItem())
@@ -173,11 +175,8 @@ fun TransactionSheet(
                 Pill("New", selected = false, onClick = onNewCategory, leading = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) })
             }
         }
-        Spacer(Modifier.height(Space.md))
-
-        Text("When", style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
         Spacer(Modifier.height(Space.xs))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Pill(
                 dayLabel(localDate(state.occurredAtMillis)), selected = false, onClick = { picking = "date" },
                 leading = { Icon(Icons.Rounded.CalendarToday, null, Modifier.size(16.dp)) },
@@ -226,67 +225,61 @@ internal fun BigAmountInput(
     color: androidx.compose.ui.graphics.Color,
     error: String?,
     focusRequester: FocusRequester,
-    /** What "Done" on the keypad does; by default it just closes the keypad. */
-    onDone: (() -> Unit)? = null,
 ) {
     val c = Cashflow.colors
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
     var active by remember { mutableStateOf(false) }
     val calc = AmountParser.isExpression(amount)
-    val result = if (calc) AmountParser.parse(amount, allowZero = true) else null
-    val display = AmountKeys.display(amount)
-    val bigStyle = (if (display.length > 11) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium).copy(fontFamily = NumeralFont)
-    // Keep the system keyboard away while the calculator keypad is showing.
+    // As on Slice: the big number is always the live result; the sum itself sits underneath.
+    val big = when {
+        amount.isEmpty() -> null
+        !calc -> AmountKeys.display(amount)
+        else -> when (val r = AmountParser.parse(amount.trimEnd('+', '-', '*', '/'), allowZero = true)) {
+            is AmountParser.Result.Ok -> AmountKeys.display(AmountParser.toEditableText(r.amount))
+            else -> null
+        }
+    }
+    val bigStyle = (if ((big?.length ?: 1) > 11) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium).copy(fontFamily = NumeralFont)
+    // Keep the system keyboard away while the number pad is showing.
     LaunchedEffect(active) { if (active) keyboard?.hide() }
 
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester)
             .onFocusChanged { active = it.isFocused }
             .focusable()
             .clickable(interactionSource = null, indication = null, onClickLabel = "Enter amount") { focusRequester.requestFocus() }
-            .semantics { contentDescription = "Amount: ${if (amount.isEmpty()) "empty" else display}" },
-        verticalAlignment = Alignment.Top,
+            .semantics { contentDescription = "Amount: ${big ?: "empty"}" + if (calc) ", from ${AmountKeys.display(amount)}" else "" },
     ) {
-        Text(
-            Inr.SYMBOL,
-            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = NumeralFont),
-            color = if (amount.isEmpty()) c.textFaint else color,
-            modifier = Modifier.padding(top = 6.dp, end = 6.dp),
-        )
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (amount.isEmpty()) "0" else display, style = bigStyle, color = if (amount.isEmpty()) c.textFaint else color)
-            if (active) Caret(bigStyle.fontSize.value)
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                Inr.SYMBOL,
+                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = NumeralFont),
+                color = if (big == null) c.textFaint else color,
+                modifier = Modifier.padding(top = 6.dp, end = 6.dp),
+            )
+            AnimatedContent(
+                targetState = big ?: "0",
+                transitionSpec = { (fadeIn(tween(120)) togetherWith fadeOut(tween(90))) },
+                label = "amount",
+            ) { text ->
+                Text(text, style = bigStyle, color = if (big == null) c.textFaint else color, maxLines = 1)
+            }
         }
-    }
-    when {
-        error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Space.xxs))
-        result is AmountParser.Result.Ok -> Text("= " + Inr.format(result.amount), style = MaterialTheme.typography.titleMedium, color = c.textSecondary, modifier = Modifier.padding(top = Space.xxs))
-        active && amount.isEmpty() -> Text("Use + − × ÷ to work it out here", style = MaterialTheme.typography.bodySmall, color = c.textFaint, modifier = Modifier.padding(top = Space.xxs))
+        when {
+            error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Space.xxs))
+            calc -> Text(AmountKeys.display(amount), style = MaterialTheme.typography.titleMedium.copy(fontFamily = NumeralFont), color = c.textSecondary, modifier = Modifier.padding(top = Space.xxs))
+            active && amount.isEmpty() -> Text("Tap +/. for + \u2212 \u00D7 \u00F7 and the point", style = MaterialTheme.typography.bodySmall, color = c.textFaint, modifier = Modifier.padding(top = Space.xxs))
+        }
     }
     AnimatedVisibility(visible = active, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         CalcKeypad(
-            hasCalculation = calc,
             onKey = { k -> onAmount(AmountKeys.press(amount, k)) },
             onClear = { onAmount("") },
-            onEquals = { if (result is AmountParser.Result.Ok) onAmount(AmountParser.toEditableText(result.amount)) },
-            onDone = { if (onDone != null) onDone() else focusManager.clearFocus() },
-            modifier = Modifier.padding(top = Space.md),
+            modifier = Modifier.padding(top = Space.sm),
         )
     }
-}
-
-/** A blinking bar after the amount while the keypad is open. */
-@Composable
-private fun Caret(fontSizeSp: Float) {
-    val alpha by rememberInfiniteTransition(label = "caret").animateFloat(
-        initialValue = 1f, targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(530, easing = { if (it < 0.5f) 0f else 1f }), RepeatMode.Reverse),
-        label = "caretAlpha",
-    )
-    Box(Modifier.padding(start = 3.dp).width(3.dp).height((fontSizeSp * 0.9f).dp).graphicsLayer { this.alpha = alpha }.background(Cashflow.colors.brand))
 }
 
 /** Date picker in the app's colours. Past dates only, unless [futureOnly] (for due dates). */
