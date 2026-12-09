@@ -39,11 +39,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import android.os.SystemClock
 import java.util.UUID
 import javax.inject.Inject
 
 data class LendingData(
     val loaded: Boolean = false,
+    /** Which read this came from; bumped by [OwedViewModel.refresh]. */
+    val generation: Int = 0,
     val lendings: List<Lending> = emptyList(),
     val error: String? = null,
 ) {
@@ -203,12 +209,37 @@ abstract class OwedViewModel(
         }
     }
 
-    val data: StateFlow<LendingData> = scope.flatMapLatest { sc ->
+    /** Bumped to restart the cloud listeners (pull to refresh, Try again). */
+    private val generation = MutableStateFlow(0)
+    val data: StateFlow<LendingData> = combine(scope, generation) { sc, g -> sc to g }.flatMapLatest { (sc, g) ->
         if (sc == null) flowOf(LendingData())
         else repo.observeLendings(kind, sc.uid, sc.wpId)
-            .map { LendingData(loaded = true, lendings = it) }
-            .catch { emit(LendingData(loaded = true, error = it.toAppError(connectivity.currentlyOnline()).userMessage())) }
+            .map { LendingData(loaded = true, generation = g, lendings = it) }
+            .catch { emit(LendingData(loaded = true, generation = g, error = it.toAppError(connectivity.currentlyOnline()).userMessage())) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LendingData())
+
+    // ---- Refresh ----
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /**
+     * Re-reads from the cloud. The spinner stays until the restarted read has answered (from the
+     * server, or from this phone's copy when offline), and at least briefly so it doesn't flicker.
+     */
+    fun refresh(announce: Boolean = true) {
+        if (_refreshing.value || scope.value == null) return
+        _refreshing.value = true
+        val target = generation.value + 1
+        generation.value = target
+        viewModelScope.launch {
+            val started = SystemClock.elapsedRealtime()
+            withTimeoutOrNull(REFRESH_TIMEOUT_MS) { data.first { it.loaded && it.generation == target } }
+            delay((MIN_SPIN_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(0))
+            _refreshing.value = false
+            if (announce && !connectivity.currentlyOnline()) messenger.show(UiMessage(OFFLINE_REFRESH))
+        }
+    }
 
     // ---- List ----
 
@@ -378,3 +409,7 @@ abstract class OwedViewModel(
         else -> "Couldn't $action. ${error.userMessage()}"
     }
 }
+
+private const val REFRESH_TIMEOUT_MS = 10_000L
+private const val MIN_SPIN_MS = 600L
+private const val OFFLINE_REFRESH = "You're offline. Showing what's saved on this phone."

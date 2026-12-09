@@ -51,6 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cashflow.app.core.money.Paise
 import com.cashflow.app.core.money.toInr
+import com.cashflow.app.core.ui.components.ListSkeleton
+import com.cashflow.app.core.ui.components.LoadErrorCard
+import com.cashflow.app.core.ui.components.PullableArea
+import com.cashflow.app.core.ui.components.RefreshBox
 import com.cashflow.app.core.ui.components.AmountText
 import com.cashflow.app.core.ui.components.CashflowTextField
 import com.cashflow.app.core.ui.components.Group
@@ -85,11 +89,13 @@ fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
                 IconButton(onClick = { vm.startAdd() }) { Icon(Icons.Rounded.Add, contentDescription = t.add, tint = c.brand) }
             }
 
+            val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+            RefreshBox(refreshing, { vm.refresh() }, Modifier.fillMaxSize()) {
             when {
-                !data.loaded -> Unit
-                data.error != null -> Text(data.error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(Space.gutter))
-                data.lendings.isEmpty() -> EmptyLending(t) { vm.startAdd() }
-                else -> LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
+                !data.loaded -> ListSkeleton()
+                data.error != null -> PullableArea { LoadErrorCard(data.error!!, onRetry = { vm.refresh() }, modifier = Modifier.padding(Space.gutter)) }
+                data.lendings.isEmpty() -> PullableArea { EmptyLending(t) { vm.startAdd() } }
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
                     item(key = "summary") { Summary(t, data.totals.outstanding, data.totals.amount, data.totals.repaid, data.totals.open) }
                     item(key = "mode") {
                         Segmented(listOf("Records", "People"), mode, { mode = it }, Modifier.padding(top = Space.lg, bottom = Space.sm))
@@ -146,7 +152,7 @@ fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
                             item(key = "none") {
                                 Column(Modifier.fillMaxWidth().padding(vertical = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        if (filter.status == StatusFilter.OPEN && filter.query.isBlank() && filter.person == null) "Everyone has paid you back" else "Nothing matches",
+                                        if (filter.status == StatusFilter.OPEN && filter.query.isBlank() && filter.person == null) "Nothing open right now" else "Nothing matches",
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                     Spacer(Modifier.height(Space.md))
@@ -198,6 +204,7 @@ fun LendingScreen(vm: OwedViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -134,9 +134,10 @@ Transfer-to-Expense check: outstanding −₹2,000, expenses +₹2,000 → balan
 - [x] Publish the Phase 8 Firestore rules and verify the move, undo and delete on device
 
 ### Phase 9 — Offline & sync polish
-- [ ] Offline banner (validated-network based), clears promptly
-- [ ] Distinguish "no internet" vs "server error" messages
-- [ ] Pull-to-refresh, loading/empty/error states everywhere
+- [x] Offline banner (validated-network based), clears promptly; "Back online" confirmation; stale offline notes dismissed
+- [x] Distinguish "no internet" vs "server error" messages
+- [x] Pull-to-refresh (restarts cloud listeners) on Home, History, Lent and Paid on behalf, including empty states
+- [x] Loading placeholders instead of blank screens or a ₹0 balance; read errors show a card with Try again
 
 ### Phase 10 — Hardening & release build
 - [ ] Final security rules with field validation + rules tests

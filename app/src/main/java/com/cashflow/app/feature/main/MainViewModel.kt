@@ -92,6 +92,9 @@ class MainViewModel @Inject constructor(
 ) : ViewModel() {
 
     val session: StateFlow<Session> = sessions.session
+
+    /** Usable internet, by Android's own validation. Drives the offline banner. */
+    val online: StateFlow<Boolean> = connectivity.isOnline
     private val uid: String? get() = (sessions.session.value as? Session.SignedIn)?.uid
 
     private val retry = MutableStateFlow(0)

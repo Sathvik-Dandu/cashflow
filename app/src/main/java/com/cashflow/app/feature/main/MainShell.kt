@@ -5,7 +5,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.material3.MaterialTheme
+import com.cashflow.app.core.ui.components.ConnectionBanner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -64,6 +73,7 @@ fun MainShell(uid: String) {
     val categoryEditor by ledger.categoryEditor.collectAsStateWithLifecycle()
     val categoryDelete by ledger.categoryDelete.collectAsStateWithLifecycle()
     val ledgerData by ledger.data.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
     var showSwitcher by rememberSaveable { mutableStateOf(false) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -73,6 +83,13 @@ fun MainShell(uid: String) {
         ledger.setWorkplace(ready?.selected?.id)
         lending.setWorkplace(ready?.selected?.id)
         onBehalf.setWorkplace(ready?.selected?.id)
+    }
+
+    // A "you're offline" note is stale the moment the connection is back.
+    LaunchedEffect(online) {
+        if (online && snackbar.currentSnackbarData?.visuals?.message?.startsWith("You're offline") == true) {
+            snackbar.currentSnackbarData?.dismiss()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -88,7 +105,12 @@ fun MainShell(uid: String) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // The shell owns the status-bar strip so the offline banner can slide in under it and push
+    // every screen down, instead of covering their top bars.
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+        ConnectionBanner(online)
+    Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
         NavHost(
             nav,
             startDestination = "home",
@@ -145,6 +167,7 @@ fun MainShell(uid: String) {
                 actionColor = Palette.Haldi,
             )
         }
+    }
     }
 
     if (showSwitcher && ready != null) {

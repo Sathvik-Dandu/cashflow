@@ -35,11 +35,17 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import android.os.SystemClock
 import java.util.UUID
 import javax.inject.Inject
 
 data class LedgerData(
     val loaded: Boolean = false,
+    /** Which read this came from; bumped by [LedgerViewModel.refresh]. */
+    val generation: Int = 0,
     /** Newest first. */
     val transactions: List<Transaction> = emptyList(),
     val categories: List<Category> = emptyList(),
@@ -109,14 +115,39 @@ class LedgerViewModel @Inject constructor(
         }
     }
 
-    val data: StateFlow<LedgerData> = scope.flatMapLatest { sc ->
+    /** Bumped to restart the cloud listeners (pull to refresh, Try again). */
+    private val generation = MutableStateFlow(0)
+    val data: StateFlow<LedgerData> = combine(scope, generation) { sc, g -> sc to g }.flatMapLatest { (sc, g) ->
         if (sc == null) flowOf(LedgerData())
         else combine(
             repo.observeTransactions(sc.uid, sc.wpId).map { it.sortedWith(byNewest) },
             repo.observeCategories(sc.uid, sc.wpId).onStart { emit(emptyList()) },
-        ) { txs, cats -> LedgerData(loaded = true, transactions = txs, categories = cats) }
-            .catch { emit(LedgerData(loaded = true, error = it.toAppError(connectivity.currentlyOnline()).userMessage())) }
+        ) { txs, cats -> LedgerData(loaded = true, generation = g, transactions = txs, categories = cats) }
+            .catch { emit(LedgerData(loaded = true, generation = g, error = it.toAppError(connectivity.currentlyOnline()).userMessage())) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LedgerData())
+
+    // ---- Refresh ----
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /**
+     * Re-reads from the cloud. The spinner stays until the restarted read has answered (from the
+     * server, or from this phone's copy when offline), and at least briefly so it doesn't flicker.
+     */
+    fun refresh(announce: Boolean = true) {
+        if (_refreshing.value || scope.value == null) return
+        _refreshing.value = true
+        val target = generation.value + 1
+        generation.value = target
+        viewModelScope.launch {
+            val started = SystemClock.elapsedRealtime()
+            withTimeoutOrNull(REFRESH_TIMEOUT_MS) { data.first { it.loaded && it.generation == target } }
+            delay((MIN_SPIN_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(0))
+            _refreshing.value = false
+            if (announce && !connectivity.currentlyOnline()) messenger.show(UiMessage(OFFLINE_REFRESH))
+        }
+    }
 
     // ---- History ----
 
@@ -293,3 +324,7 @@ internal fun amountError(reason: AmountParser.Reason): String = when (reason) {
     AmountParser.Reason.TOO_MANY_DECIMALS -> "Use at most two digits after the point."
     AmountParser.Reason.TOO_LARGE -> "That amount is too large."
 }
+
+private const val REFRESH_TIMEOUT_MS = 10_000L
+private const val MIN_SPIN_MS = 600L
+private const val OFFLINE_REFRESH = "You're offline. Showing what's saved on this phone."

@@ -76,7 +76,8 @@ fun LendingDetailScreen(vm: OwedViewModel, id: String, onBack: () -> Unit, onOpe
 
     LaunchedEffect(id) { vm.open(id) }
     // Deleted (here or on another phone): nothing left to show.
-    LaunchedEffect(data.loaded, lending == null) { if (data.loaded && lending == null) onBack() }
+    // Gone (deleted here or elsewhere): leave. A failed read is not "gone".
+    LaunchedEffect(data.loaded, lending == null) { if (data.loaded && data.error == null && lending == null) onBack() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {

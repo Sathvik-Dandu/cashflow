@@ -52,6 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cashflow.app.core.ui.components.ListSkeleton
+import com.cashflow.app.core.ui.components.LoadErrorCard
+import com.cashflow.app.core.ui.components.PullableArea
+import com.cashflow.app.core.ui.components.RefreshBox
 import com.cashflow.app.core.ui.components.AmountSign
 import com.cashflow.app.core.ui.components.AmountText
 import com.cashflow.app.core.ui.components.CashflowTextField
@@ -139,19 +143,23 @@ fun HistoryScreen(vm: LedgerViewModel, onBack: () -> Unit, onManageCategories: (
                 }
             }
 
+            val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+            RefreshBox(refreshing, { vm.refresh() }, Modifier.fillMaxSize()) {
             when {
-                !data.loaded -> Unit
-                data.error != null -> Text(data.error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(Space.gutter))
-                data.transactions.isEmpty() -> EmptyHistory(
+                !data.loaded -> ListSkeleton()
+                data.error != null -> PullableArea { LoadErrorCard(data.error!!, onRetry = { vm.refresh() }, modifier = Modifier.padding(Space.gutter)) }
+                data.transactions.isEmpty() -> PullableArea { EmptyHistory(
                     "No transactions yet",
                     "Add your first income or expense and it shows up here.",
-                ) { PrimaryButton("Add expense", onClick = { vm.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth()) }
-                list.isEmpty() -> EmptyHistory("Nothing matches", "Try a different search, or clear the filters.") {
-                    SecondaryButton("Clear filters", onClick = { vm.updateFilter { HistoryFilter(sort = it.sort) } }, modifier = Modifier.fillMaxWidth())
+                ) { PrimaryButton("Add expense", onClick = { vm.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth()) } }
+                list.isEmpty() -> PullableArea {
+                    EmptyHistory("Nothing matches", "Try a different search, or clear the filters.") {
+                        SecondaryButton("Clear filters", onClick = { vm.updateFilter { HistoryFilter(sort = it.sort) } }, modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 else -> {
                     val chronological = filter.sort == SortOrder.NEWEST || filter.sort == SortOrder.OLDEST
-                    LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
                         item(key = "summary") {
                             val t = totals(list)
                             Row(Modifier.fillMaxWidth().padding(top = Space.md, start = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
@@ -195,6 +203,7 @@ fun HistoryScreen(vm: LedgerViewModel, onBack: () -> Unit, onManageCategories: (
                         }
                     }
                 }
+            }
             }
         }
     }

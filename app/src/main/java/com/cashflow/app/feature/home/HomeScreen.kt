@@ -80,6 +80,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cashflow.app.core.ui.components.AmountText
+import com.cashflow.app.core.ui.components.LoadErrorCard
+import com.cashflow.app.core.ui.components.RefreshBox
+import com.cashflow.app.core.ui.components.Skeleton
+import com.cashflow.app.core.ui.components.SkeletonCard
 import com.cashflow.app.core.ui.components.Group
 import com.cashflow.app.core.ui.components.GroupDivider
 import com.cashflow.app.core.ui.components.GroupHeading
@@ -215,13 +219,33 @@ private fun WorkplaceHome(
     var showBreakdown by rememberSaveable { mutableStateOf(false) }
     val openHistory: (HistoryFilter) -> Unit = { f -> ledger.updateFilter { f }; onOpenHistory() }
 
+    // Available needs all three lists: until they've all answered, show placeholders, never a wrong figure.
+    val loaded = data.loaded && lendingData.loaded && onBehalfData.loaded
+    val error = data.error ?: lendingData.error ?: onBehalfData.error
+    val ready = loaded && error == null
+    val ledgerRefreshing by ledger.refreshing.collectAsStateWithLifecycle()
+    val lendingRefreshing by lending.refreshing.collectAsStateWithLifecycle()
+    val onBehalfRefreshing by onBehalf.refreshing.collectAsStateWithLifecycle()
+    val refreshAll = {
+        ledger.refresh()
+        lending.refresh(announce = false)
+        onBehalf.refresh(announce = false)
+    }
+
     TopBar(name, onOpenAccount) { SwitcherChip(wp.name, onOpenSwitcher) }
-    LazyColumn(contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
+    RefreshBox(ledgerRefreshing || lendingRefreshing || onBehalfRefreshing, refreshAll, Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = Space.xl)) {
         item(key = "balance") {
             Column {
                 Spacer(Modifier.height(Space.xl))
-                // The balance: the one loud element. It rolls up or down when it changes; tap to see the sum.
-                Column(
+                when {
+                    error != null -> LoadErrorCard(error, onRetry = refreshAll)
+                    !loaded -> Column {
+                        Skeleton(200.dp, 64.dp, Modifier.padding(vertical = Space.xs))
+                        Skeleton(96.dp, 20.dp)
+                    }
+                    // The balance: the one loud element. It rolls up or down when it changes; tap to see the sum.
+                    else -> Column(
                     Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show how Available is worked out") { showBreakdown = true },
                 ) {
                     AnimatedContent(
@@ -238,11 +262,14 @@ private fun WorkplaceHome(
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(16.dp))
                     }
                 }
+                }
                 Spacer(Modifier.height(Space.lg))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton("Expense", onClick = { ledger.startAdd(TxType.EXPENSE) }, icon = Icons.Rounded.Remove, modifier = Modifier.weight(1f))
                     SecondaryButton("Income", onClick = { ledger.startAdd(TxType.INCOME) }, icon = Icons.Rounded.Add, modifier = Modifier.weight(1f))
                 }
+                if (!loaded) HomeSkeleton()
+                if (ready) {
                 if (data.transactions.isNotEmpty()) {
                     Spacer(Modifier.height(Space.lg))
                     MonthCard(month, onCategoryClick = { id ->
@@ -294,9 +321,10 @@ private fun WorkplaceHome(
                 GroupHeading("Recent") {
                     if (data.transactions.isNotEmpty()) QuietButton("See all", onClick = { openHistory(HistoryFilter()) })
                 }
+                }
             }
         }
-        if (data.loaded && recent.isEmpty()) {
+        if (ready && recent.isEmpty()) {
             item(key = "empty") {
                 Group(Modifier.animateItem()) {
                     Column(Modifier.fillMaxWidth().padding(Space.md)) {
@@ -323,7 +351,7 @@ private fun WorkplaceHome(
                 TransactionRow(tx, data.categoryName(tx.categoryId), onClick = { ledger.startEdit(tx) }, showDate = true)
             }
         }
-        item(key = "categories") {
+        if (loaded) item(key = "categories") {
             Column(Modifier.animateItem()) {
                 Spacer(Modifier.height(Space.lg))
                 Group {
@@ -337,8 +365,28 @@ private fun WorkplaceHome(
             }
         }
     }
+    }
 
     if (showBreakdown) BalanceBreakdownSheet(sheet, onDismiss = { showBreakdown = false })
+}
+
+/** Where the totals and recent list will be, while the first read is on its way. */
+@Composable
+private fun HomeSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Spacer(Modifier.height(Space.lg))
+        SkeletonCard(76.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SkeletonCard(92.dp, Modifier.weight(1f))
+            SkeletonCard(92.dp, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SkeletonCard(112.dp, Modifier.weight(1f))
+            SkeletonCard(112.dp, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(Space.sm))
+        SkeletonCard(80.dp)
+    }
 }
 
 private const val RECENT_COUNT = 6
